@@ -158,11 +158,19 @@ object MermaidDiagramGenerator {
             "${sanitizedSchemaName}_${sanitizedTableName}"
         }
         
-        // Find primary key columns
-        val pkColumns = table.constraints
-            .filterIsInstance<Constraint.PrimaryKey>()
-            .flatMap { it.columns }
-            .toSet()
+        // Find primary key constraints
+        val pkConstraints = table.constraints.filterIsInstance<Constraint.PrimaryKey>()
+        
+        // Determine if PK is composite (more than one column)
+        val isCompositePk = pkConstraints.any { it.columns.size > 1 }
+        
+        // Get all PK columns as a set
+        val pkColumns = pkConstraints.flatMap { it.columns }.toSet()
+        
+        // Add table comment if exists
+        if (!table.comment.isNullOrBlank()) {
+            builder.append("    %% ${table.comment}\n")
+        }
         
         builder.append("    ${tableName} {\n")
         
@@ -171,12 +179,25 @@ object MermaidDiagramGenerator {
         table.columns.forEach { column ->
             val isPk = pkColumns.contains(column.name)
             val columnType = formatColumnType(column)
-            val pkMarker = if (isPk) " PK" else ""
-            val nullable = if (!column.isNullable) " NOT NULL" else ""
+            
+            // Only add PK marker if PK is NOT composite (single column PK)
+            val constraint = when {
+                isPk && !isCompositePk -> " PK"
+                !column.isNullable -> " NOT NULL"
+                else -> ""
+            }
             
             // Escape special characters in column name
             val columnName = column.name.replace("\"", "\\\"")
-            builder.append("        ${columnType} ${columnName}${pkMarker}${nullable}\n")
+            
+            // Add column comment if exists
+            val comment = if (!column.comment.isNullOrBlank()) {
+                " \"${column.comment.replace("\"", "\\\"")}\""
+            } else {
+                ""
+            }
+            
+            builder.append("        ${columnType} ${columnName}${constraint}${comment}\n")
         }
         
         builder.append("    }\n")
@@ -218,24 +239,51 @@ object MermaidDiagramGenerator {
                     "${toSchemaName}_${toTableName}"
                 }
                 
-                // Mermaid ER diagram relationship syntax: Table1 ||--o{ Table2 : "relationship label"
-                // ||--o{ means one-to-many (one on left, many on right)
-                builder.append("    ${fromTable} ||--o{ ${toTable} : \"${fk.name}\"\n")
+                // Mermaid ER diagram relationship syntax: Table1 ||--|| Table2 : "relationship label"
+                // Using simplified format ||--|| for all relationships
+                val relationshipLabel = fk.name ?: "references"
+                builder.append("    ${fromTable} ||--|| ${toTable} : \"${relationshipLabel}\"\n")
             }
         }
     }
     
     private fun formatColumnType(column: Column): String {
-        var type = column.dataType
-        if (column.characterMaximumLength != null) {
-            type += "(${column.characterMaximumLength})"
-        } else if (column.numericPrecision != null) {
-            if (column.numericScale != null) {
-                type += "(${column.numericPrecision},${column.numericScale})"
-            } else {
-                type += "(${column.numericPrecision})"
+        // Simplify data types for Mermaid
+        var type = when {
+            column.dataType.equals("character varying", ignoreCase = true) -> "varchar"
+            column.dataType.equals("character", ignoreCase = true) -> "char"
+            column.dataType.equals("double precision", ignoreCase = true) -> "float"
+            column.dataType.equals("integer", ignoreCase = true) -> "int"
+            column.dataType.equals("bigint", ignoreCase = true) -> "bigint"
+            column.dataType.equals("smallint", ignoreCase = true) -> "smallint"
+            column.dataType.equals("numeric", ignoreCase = true) -> "numeric"
+            column.dataType.equals("decimal", ignoreCase = true) -> "decimal"
+            column.dataType.equals("real", ignoreCase = true) -> "real"
+            column.dataType.equals("boolean", ignoreCase = true) -> "boolean"
+            column.dataType.equals("timestamp without time zone", ignoreCase = true) -> "timestamp"
+            column.dataType.equals("timestamp with time zone", ignoreCase = true) -> "timestamptz"
+            column.dataType.equals("date", ignoreCase = true) -> "date"
+            column.dataType.equals("time", ignoreCase = true) -> "time"
+            column.dataType.equals("text", ignoreCase = true) -> "text"
+            column.dataType.equals("uuid", ignoreCase = true) -> "uuid"
+            column.dataType.equals("jsonb", ignoreCase = true) -> "jsonb"
+            column.dataType.equals("json", ignoreCase = true) -> "json"
+            else -> column.dataType.lowercase()
+        }
+        
+        // Add length/precision if applicable (but not for simplified types - varchar/char/int/bigint/smallint)
+        if (type !in listOf("varchar", "char", "int", "bigint", "smallint")) {
+            if (column.characterMaximumLength != null) {
+                type += "(${column.characterMaximumLength})"
+            } else if (column.numericPrecision != null) {
+                if (column.numericScale != null) {
+                    type += "(${column.numericPrecision},${column.numericScale})"
+                } else {
+                    type += "(${column.numericPrecision})"
+                }
             }
         }
+        
         return type
     }
 }

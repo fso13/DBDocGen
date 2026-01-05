@@ -600,10 +600,28 @@ class PdfDocumentationGenerator : DocumentationGenerator {
             currentY -= paragraphSpacing / 2
             
             // Table header
-            val columnHeaders = listOf("Name", "Type", "Nullable", "Default")
-            val columnWidths = listOf(0.3f, 0.35f, 0.15f, 0.2f)
+            val columnHeaders = if (options.includeComments) {
+                listOf("Name", "Type", "Nullable", "Default", "Comment")
+            } else {
+                listOf("Name", "Type", "Nullable", "Default")
+            }
+            val columnWidths = if (options.includeComments) {
+                listOf(0.2f, 0.25f, 0.1f, 0.15f, 0.3f)
+            } else {
+                listOf(0.3f, 0.35f, 0.15f, 0.2f)
+            }
             
-            if (currentY < bottomMargin + lineHeight * (table.columns.size + 3)) {
+            // Draw table
+            val tableStartY = currentY
+            // Increase row height to accommodate comments and prevent text overlap
+            val baseRowHeight = lineHeight * 1.8f
+            val headerRowHeight = baseRowHeight
+            var tableY = tableStartY
+            
+            // Estimate total table height (header + rows with potential comments)
+            val estimatedRowHeight = baseRowHeight * 1.15f // Average considering some rows may have comments
+            val estimatedTableHeight = headerRowHeight + (table.columns.size * estimatedRowHeight) + lineHeight * 2
+            if (currentY < bottomMargin + estimatedTableHeight) {
                 contentStream?.close()
                 val newPage = PDPage(PDRectangle.A4)
                 document?.addPage(newPage)
@@ -614,27 +632,28 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 return
             }
             
-            // Draw table
-            val tableStartY = currentY
-            val rowHeight = lineHeight * 1.5f
-            var tableY = tableStartY
-            
             // Header row
             cs.setStrokingColor(0f, 0f, 0f)
             cs.setLineWidth(1.5f)
-            cs.addRect(margin, tableY - rowHeight, contentWidth, rowHeight)
+            cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
             cs.stroke()
             
             var x = margin
             columnHeaders.forEachIndexed { index, header ->
-                    safeShowText(cs, subheadingFont!!, header, x + 5f, tableY - rowHeight / 2 - bodyFontSize / 3, bodyFontSize)
+                // Better vertical centering for header text
+                val textY = tableY - headerRowHeight / 2 + bodyFontSize / 3
+                safeShowText(cs, subheadingFont!!, header, x + 5f, textY, bodyFontSize)
                 x += contentWidth * columnWidths[index]
             }
             
-            tableY -= rowHeight
+            tableY -= headerRowHeight
             
             // Data rows
             table.columns.forEach { column ->
+                // Calculate row height - increase if comment exists
+                val hasComment = options.includeComments && column.comment != null && column.comment.isNotBlank()
+                val rowHeight = if (hasComment) baseRowHeight * 1.3f else baseRowHeight
+                
                 if (tableY < bottomMargin + rowHeight) {
                     cs.close()
                     val newPage = PDPage(PDRectangle.A4)
@@ -648,16 +667,17 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                     // Redraw header
                     cs.setStrokingColor(0f, 0f, 0f)
                     cs.setLineWidth(1.5f)
-                    cs.addRect(margin, tableY - rowHeight, contentWidth, rowHeight)
+                    cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
                     cs.stroke()
                     
                     var headerX = margin
                     columnHeaders.forEachIndexed { idx, header ->
-                        safeShowText(cs, subheadingFont!!, header, headerX + 5f, tableY - rowHeight / 2 - bodyFontSize / 3, bodyFontSize)
+                        val textY = tableY - headerRowHeight / 2 + bodyFontSize / 3
+                        safeShowText(cs, subheadingFont!!, header, headerX + 5f, textY, bodyFontSize)
                         headerX += contentWidth * columnWidths[idx]
                     }
                     
-                    tableY -= rowHeight
+                    tableY -= headerRowHeight
                 }
                 
                 // Draw row border
@@ -673,12 +693,33 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 val columnType = formatColumnType(column)
                 val nullable = if (column.isNullable) "Yes" else "No"
                 val defaultValue = column.defaultValue ?: "-"
+                val comment = if (options.includeComments) (column.comment ?: "-") else null
                 
-                val cellValues = listOf(columnName, columnType, nullable, defaultValue)
+                val cellValues = if (options.includeComments) {
+                    listOf(columnName, columnType, nullable, defaultValue, comment ?: "-")
+                } else {
+                    listOf(columnName, columnType, nullable, defaultValue)
+                }
+                
+                // Calculate text Y position - better centering
+                val textY = tableY - rowHeight / 2 + bodyFontSize / 3
                 
                 cellValues.forEachIndexed { index, value ->
-                    val displayValue = if (value.length > 30) value.substring(0, 27) + "..." else value
-                    safeShowText(cs, bodyFont!!, displayValue, cellX + 5f, tableY - rowHeight / 2 - (bodyFontSize - 1) / 3)
+                    // Truncate long values to fit in cell
+                    val maxLength = when {
+                        index == 0 -> 25 // Name
+                        index == 1 -> 20 // Type
+                        index == 2 -> 8  // Nullable
+                        index == 3 -> 20 // Default
+                        index == 4 -> 40 // Comment
+                        else -> 30
+                    }
+                    val displayValue = if (value.length > maxLength) {
+                        value.substring(0, maxLength - 3) + "..."
+                    } else {
+                        value
+                    }
+                    safeShowText(cs, bodyFont!!, displayValue, cellX + 5f, textY)
                     cellX += contentWidth * columnWidths[index]
                 }
                 

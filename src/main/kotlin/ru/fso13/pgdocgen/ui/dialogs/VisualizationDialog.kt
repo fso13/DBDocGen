@@ -7,7 +7,6 @@ import com.intellij.openapi.ui.DialogWrapper
 import ru.fso13.pgdocgen.core.metadata.DatabaseMetadata
 import ru.fso13.pgdocgen.visualization.er.ErDiagramOptions
 import ru.fso13.pgdocgen.visualization.dependencies.DependencyGraphOptions
-import java.awt.BorderLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.io.File
@@ -229,15 +228,24 @@ class VisualizationDialog(
     private fun updateOptionsPanel() {
         optionsPanel.removeAll()
         
+        val gbc = GridBagConstraints()
+        gbc.insets = java.awt.Insets(5, 5, 5, 5)
+        gbc.anchor = GridBagConstraints.NORTHWEST
+        gbc.gridx = 0
+        gbc.gridy = 0
+        gbc.fill = GridBagConstraints.BOTH
+        gbc.weightx = 1.0
+        gbc.weighty = 1.0
+        
         when (visualizationTypeCombo.selectedItem as? VisualizationType) {
             VisualizationType.ER_DIAGRAM -> {
-                optionsPanel.add(erOptionsPanel, BorderLayout.CENTER)
+                optionsPanel.add(erOptionsPanel, gbc)
             }
             VisualizationType.DEPENDENCY_GRAPH -> {
-                optionsPanel.add(dependencyOptionsPanel, BorderLayout.CENTER)
+                optionsPanel.add(dependencyOptionsPanel, gbc)
             }
             VisualizationType.FUNCTION_CALL_GRAPH -> {
-                optionsPanel.add(JLabel("Options for function call graph will be available soon"), BorderLayout.CENTER)
+                optionsPanel.add(JLabel("Options for function call graph will be available soon"), gbc)
             }
             else -> {
                 // No specific options
