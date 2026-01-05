@@ -1,0 +1,53 @@
+<!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
+<idea-plugin>
+    <!-- Unique identifier of the plugin. It should be FQN. It cannot be changed between the plugin versions. -->
+    <id>ru.fso13.PGDocGen</id>
+
+    <!-- Public plugin name should be written in Title Case.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-name -->
+    <name>PGDocGen</name>
+
+    <!-- A displayed Vendor name or Organization ID displayed on the Plugins Page. -->
+    <vendor url="https://www.yourcompany.com">YourCompany</vendor>
+
+    <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
+    <description><![CDATA[
+    PostgreSQL Database Documentation Generator plugin for IntelliJ IDEA.<br>
+    Connect to PostgreSQL databases, analyze their structure, and generate documentation in various formats (HTML, Markdown, PDF).<br>
+    Features:<br>
+    - Database structure analysis<br>
+    - ER diagrams generation<br>
+    - Multiple export formats<br>
+    - Schema comparison<br>
+    <em>PostgreSQL 10+ supported</em>
+  ]]></description>
+
+    <!-- Product and plugin compatibility requirements.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
+    <depends>com.intellij.modules.platform</depends>
+
+    <!-- Extension points defined by the plugin.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
+    <extensions defaultExtensionNs="com.intellij">
+        <!-- Tool Window -->
+        <toolWindow id="PGDocGen" 
+                    secondary="false" 
+                    anchor="left" 
+                    factoryClass="ru.fso13.pgdocgen.ui.toolwindow.PGDocGenToolWindowFactory"/>
+        
+        <!-- Application Service for connection profiles -->
+        <applicationService serviceImplementation="ru.fso13.pgdocgen.core.connection.ConnectionProfileService"/>
+    </extensions>
+    
+    <actions>
+        <!-- Add action to open tool window -->
+        <action id="ru.fso13.pgdocgen.action.OpenToolWindowAction"
+                class="ru.fso13.pgdocgen.ui.action.OpenToolWindowAction"
+                text="PGDocGen"
+                description="Open PostgreSQL Documentation Generator">
+            <add-to-group group-id="ToolsMenu" anchor="last"/>
+            <keyboard-shortcut keymap="$default" first-keystroke="ctrl alt P"/>
+        </action>
+    </actions>
+</idea-plugin>
