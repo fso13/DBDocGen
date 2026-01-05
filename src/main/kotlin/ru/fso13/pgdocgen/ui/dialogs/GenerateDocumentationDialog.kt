@@ -8,7 +8,9 @@ import com.intellij.openapi.vfs.VirtualFile
 import ru.fso13.pgdocgen.core.metadata.DatabaseMetadata
 import ru.fso13.pgdocgen.generator.GenerationOptions
 import ru.fso13.pgdocgen.generator.html.HtmlDocumentationGenerator
+import ru.fso13.pgdocgen.ui.components.SchemaTableSelector
 import ru.fso13.pgdocgen.utils.i18n.I18n
+import java.awt.BorderLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.io.File
@@ -25,6 +27,9 @@ class GenerateDocumentationDialog(
     private val formatCombo = JComboBox<DocumentationFormat>(DocumentationFormat.values())
     private val outputPathField = JTextField()
     private val browseButton = JButton("Browse...")
+    
+    // Schema and table selector
+    private val schemaTableSelector = SchemaTableSelector(metadata)
     
     // Options
     private val includeViewsCheckbox = JCheckBox("Include Views", true)
@@ -69,7 +74,10 @@ class GenerateDocumentationDialog(
     }
     
     override fun createCenterPanel(): JComponent {
-        val panel = JPanel(GridBagLayout())
+        val mainPanel = JPanel(BorderLayout())
+        
+        // Top panel with format and output path
+        val topPanel = JPanel(GridBagLayout())
         val gbc = GridBagConstraints()
         gbc.insets = java.awt.Insets(5, 5, 5, 5)
         gbc.anchor = GridBagConstraints.WEST
@@ -77,65 +85,78 @@ class GenerateDocumentationDialog(
         // Format selection
         gbc.gridx = 0
         gbc.gridy = 0
-        panel.add(JLabel("Format:"), gbc)
+        topPanel.add(JLabel("Format:"), gbc)
         gbc.gridx = 1
         gbc.fill = GridBagConstraints.HORIZONTAL
         gbc.weightx = 1.0
-        panel.add(formatCombo, gbc)
+        topPanel.add(formatCombo, gbc)
         
         // Output path
         gbc.gridx = 0
         gbc.gridy = 1
         gbc.fill = GridBagConstraints.NONE
         gbc.weightx = 0.0
-        panel.add(JLabel("Output Path:"), gbc)
+        topPanel.add(JLabel("Output Path:"), gbc)
         gbc.gridx = 1
         gbc.fill = GridBagConstraints.HORIZONTAL
         gbc.weightx = 1.0
-        panel.add(outputPathField, gbc)
+        topPanel.add(outputPathField, gbc)
         gbc.gridx = 2
         gbc.fill = GridBagConstraints.NONE
         gbc.weightx = 0.0
-        panel.add(browseButton, gbc)
+        topPanel.add(browseButton, gbc)
         
-        // Separator
-        gbc.gridx = 0
-        gbc.gridy = 2
-        gbc.gridwidth = 3
-        gbc.fill = GridBagConstraints.HORIZONTAL
-        panel.add(JSeparator(), gbc)
+        mainPanel.add(topPanel, BorderLayout.NORTH)
         
-        // Options
-        gbc.gridx = 0
-        gbc.gridy = 3
-        gbc.gridwidth = 3
-        panel.add(JLabel("<html><b>Options:</b></html>"), gbc)
+        // Center panel with schema/table selector and options
+        val centerPanel = JPanel(BorderLayout())
         
-        gbc.gridy = 4
-        panel.add(includeViewsCheckbox, gbc)
+        // Create tabbed pane for schema/table selection and options
+        val tabbedPane = JTabbedPane()
         
-        gbc.gridy = 5
-        panel.add(includeFunctionsCheckbox, gbc)
+        // Schema/Table selection tab
+        tabbedPane.addTab("Schemas & Tables", schemaTableSelector)
         
-        gbc.gridy = 6
-        panel.add(includeSequencesCheckbox, gbc)
+        // Options tab
+        val optionsPanel = JPanel(GridBagLayout())
+        val optionsGbc = GridBagConstraints()
+        optionsGbc.insets = java.awt.Insets(5, 5, 5, 5)
+        optionsGbc.anchor = GridBagConstraints.WEST
         
-        gbc.gridy = 7
-        panel.add(includeIndexesCheckbox, gbc)
+        optionsGbc.gridx = 0
+        optionsGbc.gridy = 0
+        optionsPanel.add(JLabel("<html><b>Include in Documentation:</b></html>"), optionsGbc)
         
-        gbc.gridy = 8
-        panel.add(includeConstraintsCheckbox, gbc)
+        optionsGbc.gridy = 1
+        optionsPanel.add(includeViewsCheckbox, optionsGbc)
         
-        gbc.gridy = 9
-        panel.add(includeCommentsCheckbox, gbc)
+        optionsGbc.gridy = 2
+        optionsPanel.add(includeFunctionsCheckbox, optionsGbc)
         
-        gbc.gridy = 10
-        panel.add(includeRowCountsCheckbox, gbc)
+        optionsGbc.gridy = 3
+        optionsPanel.add(includeSequencesCheckbox, optionsGbc)
         
-        gbc.gridy = 11
-        panel.add(includeSizesCheckbox, gbc)
+        optionsGbc.gridy = 4
+        optionsPanel.add(includeIndexesCheckbox, optionsGbc)
         
-        return panel
+        optionsGbc.gridy = 5
+        optionsPanel.add(includeConstraintsCheckbox, optionsGbc)
+        
+        optionsGbc.gridy = 6
+        optionsPanel.add(includeCommentsCheckbox, optionsGbc)
+        
+        optionsGbc.gridy = 7
+        optionsPanel.add(includeRowCountsCheckbox, optionsGbc)
+        
+        optionsGbc.gridy = 8
+        optionsPanel.add(includeSizesCheckbox, optionsGbc)
+        
+        tabbedPane.addTab("Options", optionsPanel)
+        
+        centerPanel.add(tabbedPane, BorderLayout.CENTER)
+        mainPanel.add(centerPanel, BorderLayout.CENTER)
+        
+        return mainPanel
     }
     
     override fun doOKAction() {
@@ -170,9 +191,10 @@ class GenerateDocumentationDialog(
     fun getFormat(): DocumentationFormat = formatCombo.selectedItem as DocumentationFormat
     
     fun getOptions(): GenerationOptions {
+        // getSelectedSchemas() and getSelectedTableNames() already return empty list if all are selected
         return GenerationOptions(
-            includeSchemas = emptyList(), // All schemas
-            includeTables = emptyList(), // All tables
+            includeSchemas = schemaTableSelector.getSelectedSchemas(),
+            includeTables = schemaTableSelector.getSelectedTableNames(),
             includeViews = includeViewsCheckbox.isSelected,
             includeFunctions = includeFunctionsCheckbox.isSelected,
             includeSequences = includeSequencesCheckbox.isSelected,

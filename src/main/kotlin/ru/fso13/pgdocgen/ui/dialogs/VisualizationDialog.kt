@@ -5,8 +5,10 @@ import com.intellij.openapi.fileChooser.FileChooserDescriptor
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.DialogWrapper
 import ru.fso13.pgdocgen.core.metadata.DatabaseMetadata
+import ru.fso13.pgdocgen.ui.components.SchemaTableSelector
 import ru.fso13.pgdocgen.visualization.er.ErDiagramOptions
 import ru.fso13.pgdocgen.visualization.dependencies.DependencyGraphOptions
+import java.awt.BorderLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
 import java.io.File
@@ -24,9 +26,8 @@ class VisualizationDialog(
     private val outputPathField = JTextField()
     private val browseButton = JButton("Browse...")
     
-    // Common options
-    private val schemaFilterField = JTextField()
-    private val tableFilterField = JTextField()
+    // Schema and table selector
+    private val schemaTableSelector = SchemaTableSelector(metadata)
     
     // ER Diagram options
     private val showColumnsCheckbox = JCheckBox("Show Columns", true)
@@ -87,7 +88,10 @@ class VisualizationDialog(
     }
     
     override fun createCenterPanel(): JComponent {
-        val panel = JPanel(GridBagLayout())
+        val mainPanel = JPanel(BorderLayout())
+        
+        // Top panel with visualization type and output path
+        val topPanel = JPanel(GridBagLayout())
         val gbc = GridBagConstraints()
         gbc.insets = java.awt.Insets(5, 5, 5, 5)
         gbc.anchor = GridBagConstraints.WEST
@@ -95,62 +99,43 @@ class VisualizationDialog(
         // Visualization type
         gbc.gridx = 0
         gbc.gridy = 0
-        panel.add(JLabel("Visualization Type:"), gbc)
+        topPanel.add(JLabel("Visualization Type:"), gbc)
         gbc.gridx = 1
         gbc.fill = GridBagConstraints.HORIZONTAL
         gbc.weightx = 1.0
-        panel.add(visualizationTypeCombo, gbc)
+        topPanel.add(visualizationTypeCombo, gbc)
         
         // Output path
         gbc.gridx = 0
         gbc.gridy = 1
         gbc.fill = GridBagConstraints.NONE
         gbc.weightx = 0.0
-        panel.add(JLabel("Output Path:"), gbc)
+        topPanel.add(JLabel("Output Path:"), gbc)
         gbc.gridx = 1
         gbc.fill = GridBagConstraints.HORIZONTAL
         gbc.weightx = 1.0
-        panel.add(outputPathField, gbc)
+        topPanel.add(outputPathField, gbc)
         gbc.gridx = 2
         gbc.fill = GridBagConstraints.NONE
         gbc.weightx = 0.0
-        panel.add(browseButton, gbc)
+        topPanel.add(browseButton, gbc)
         
-        // Separator
-        gbc.gridx = 0
-        gbc.gridy = 2
-        gbc.gridwidth = 3
-        gbc.fill = GridBagConstraints.HORIZONTAL
-        panel.add(JSeparator(), gbc)
+        mainPanel.add(topPanel, BorderLayout.NORTH)
         
-        // Common options (always visible)
-        gbc.gridy = 3
-        gbc.gridwidth = 3
-        panel.add(JLabel("<html><b>Common Options:</b></html>"), gbc)
+        // Center panel with tabbed pane
+        val centerPanel = JPanel(BorderLayout())
+        val tabbedPane = JTabbedPane()
         
-        gbc.gridy = 4
-        panel.add(JLabel("Schema Filter (comma-separated, empty for all):"), gbc)
-        gbc.gridy = 5
-        panel.add(schemaFilterField, gbc)
+        // Schema/Table selection tab
+        tabbedPane.addTab("Schemas & Tables", schemaTableSelector)
         
-        gbc.gridy = 6
-        panel.add(JLabel("Table Filter (comma-separated, empty for all):"), gbc)
-        gbc.gridy = 7
-        panel.add(tableFilterField, gbc)
+        // Visualization-specific options tab
+        tabbedPane.addTab("Options", optionsPanel)
         
-        // Separator
-        gbc.gridy = 8
-        panel.add(JSeparator(), gbc)
+        centerPanel.add(tabbedPane, BorderLayout.CENTER)
+        mainPanel.add(centerPanel, BorderLayout.CENTER)
         
-        // Options panel (dynamic based on visualization type)
-        gbc.gridy = 9
-        gbc.gridwidth = 3
-        gbc.fill = GridBagConstraints.BOTH
-        gbc.weighty = 1.0
-        optionsPanel.preferredSize = java.awt.Dimension(500, 200)
-        panel.add(optionsPanel, gbc)
-        
-        return panel
+        return mainPanel
     }
     
     override fun doOKAction() {
@@ -258,21 +243,10 @@ class VisualizationDialog(
     }
     
     fun getErDiagramOptions(): ErDiagramOptions {
-        val schemaFilter = schemaFilterField.text.trim()
-            .takeIf { it.isNotEmpty() }
-            ?.split(",")
-            ?.map { it.trim() }
-            ?: emptyList()
-        
-        val tableFilter = tableFilterField.text.trim()
-            .takeIf { it.isNotEmpty() }
-            ?.split(",")
-            ?.map { it.trim() }
-            ?: emptyList()
-        
+        // getSelectedSchemas() and getSelectedTableNames() already return empty list if all are selected
         return ErDiagramOptions(
-            schemaFilter = schemaFilter,
-            tableFilter = tableFilter,
+            schemaFilter = schemaTableSelector.getSelectedSchemas(),
+            tableFilter = schemaTableSelector.getSelectedTableNames(),
             showColumns = showColumnsCheckbox.isSelected,
             showDataTypes = showDataTypesCheckbox.isSelected,
             showPrimaryKeys = showPrimaryKeysCheckbox.isSelected,
@@ -281,21 +255,10 @@ class VisualizationDialog(
     }
     
     fun getDependencyGraphOptions(): DependencyGraphOptions {
-        val schemaFilter = schemaFilterField.text.trim()
-            .takeIf { it.isNotEmpty() }
-            ?.split(",")
-            ?.map { it.trim() }
-            ?: emptyList()
-        
-        val tableFilter = tableFilterField.text.trim()
-            .takeIf { it.isNotEmpty() }
-            ?.split(",")
-            ?.map { it.trim() }
-            ?: emptyList()
-        
+        // getSelectedSchemas() and getSelectedTableNames() already return empty list if all are selected
         return DependencyGraphOptions(
-            schemaFilter = schemaFilter,
-            tableFilter = tableFilter,
+            schemaFilter = schemaTableSelector.getSelectedSchemas(),
+            tableFilter = schemaTableSelector.getSelectedTableNames(),
             showSchemaName = showSchemaNameCheckbox.isSelected,
             colorByDepth = colorByDepthCheckbox.isSelected,
             showCycles = showCyclesCheckbox.isSelected
