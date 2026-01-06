@@ -1,0 +1,231 @@
+package ru.fso13.dbdocgen.generator.html
+
+import freemarker.cache.ClassTemplateLoader
+import freemarker.template.Configuration
+import freemarker.template.TemplateExceptionHandler
+import ru.fso13.dbdocgen.core.metadata.DatabaseMetadata
+import ru.fso13.dbdocgen.generator.DocumentationGenerator
+import ru.fso13.dbdocgen.generator.GenerationOptions
+import ru.fso13.dbdocgen.generator.markdown.MermaidDiagramGenerator
+import ru.fso13.dbdocgen.utils.exceptions.DocumentationGenerationException
+import ru.fso13.dbdocgen.utils.logging.DBDocGenLogger
+import java.io.File
+import java.io.FileWriter
+
+/**
+ * HTML documentation generator using FreeMarker templates
+ */
+class HtmlDocumentationGenerator : DocumentationGenerator {
+    
+    private val templateConfig: Configuration = Configuration(Configuration.VERSION_2_3_32).apply {
+        templateLoader = ClassTemplateLoader(HtmlDocumentationGenerator::class.java, "/templates/html")
+        defaultEncoding = "UTF-8"
+        templateExceptionHandler = TemplateExceptionHandler.RETHROW_HANDLER
+        logTemplateExceptions = false
+        wrapUncheckedExceptions = true
+        fallbackOnNullLoopVariable = false
+    }
+    
+    override fun generate(metadata: DatabaseMetadata, outputPath: File, options: GenerationOptions): File {
+        DBDocGenLogger.info("Generating HTML documentation...")
+        
+        return try {
+            // Create output directory if it doesn't exist
+            if (!outputPath.exists()) {
+                outputPath.mkdirs()
+            }
+            
+            // Generate main index page
+            val indexFile = File(outputPath, "index.html")
+            generateIndexPage(metadata, indexFile, options)
+            
+            // Generate schema pages
+            metadata.schemas
+                .filter { options.includeSchemas.isEmpty() || options.includeSchemas.contains(it.name) }
+                .forEach { schema ->
+                    generateSchemaPage(schema, metadata, outputPath, options)
+                }
+            
+            // Copy CSS and JS files
+            copyResources(outputPath)
+            
+            DBDocGenLogger.info("HTML documentation generated successfully: ${indexFile.absolutePath}")
+            indexFile
+        } catch (e: Exception) {
+            val errorMsg = "Failed to generate HTML documentation: ${e.message}"
+            DBDocGenLogger.error(errorMsg, e)
+            throw DocumentationGenerationException(errorMsg, e)
+        }
+    }
+    
+    private fun generateIndexPage(metadata: DatabaseMetadata, outputFile: File, options: GenerationOptions) {
+        val template = templateConfig.getTemplate("index.ftl")
+        val dataModel = mapOf(
+            "database" to metadata,
+            "options" to options,
+            "schemas" to metadata.schemas.filter { 
+                options.includeSchemas.isEmpty() || options.includeSchemas.contains(it.name) 
+            },
+            "analyzedAtFormatted" to metadata.analyzedAt.format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"))
+        )
+        
+        FileWriter(outputFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateSchemaPage(
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        // Create schema directory: schemas/${schema.name}/
+        val schemaDir = File(outputPath, "schemas/${schema.name}")
+        schemaDir.mkdirs()
+        
+        // Schema file should be in schemas/${schema.name}/schema.html or index.html
+        // But for consistency with links, let's put it as schema.html
+        val schemaFile = File(schemaDir, "schema.html")
+        val template = templateConfig.getTemplate("schema.ftl")
+        val filteredTables = schema.tables.filter {
+            options.includeTables.isEmpty() || options.includeTables.contains(it.name)
+        }
+        val mermaidDiagramRaw = MermaidDiagramGenerator.generateErDiagram(schema, metadata, options)
+        // Extract Mermaid code from markdown format (remove ```mermaid and ```)
+        val mermaidDiagram = mermaidDiagramRaw
+            .replace("```mermaid", "")
+            .replace("```", "")
+            .trim()
+        val dataModel = mapOf(
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "tables" to filteredTables,
+            "mermaidDiagram" to mermaidDiagram
+        )
+        
+        FileWriter(schemaFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+        
+        // Generate ER diagram page for schema
+        generateErDiagramPage(schema, metadata, schemaDir, options)
+        
+        // Generate table pages
+        schema.tables
+            .filter { options.includeTables.isEmpty() || options.includeTables.contains(it.name) }
+            .forEach { table ->
+                generateTablePage(table, schema, metadata, outputPath, options)
+            }
+    }
+    
+    private fun generateTablePage(
+        table: ru.fso13.dbdocgen.core.metadata.Table,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val tableDir = File(outputPath, "schemas/${schema.name}/tables")
+        tableDir.mkdirs()
+        
+        val tableFile = File(tableDir, "${table.name}.html")
+        val template = templateConfig.getTemplate("table.ftl")
+        val mermaidDiagramRaw = MermaidDiagramGenerator.generateErDiagramForTable(table, schema, metadata, options)
+        // Extract Mermaid code from markdown format (remove ```mermaid and ```)
+        val mermaidDiagram = mermaidDiagramRaw
+            .replace("```mermaid", "")
+            .replace("```", "")
+            .trim()
+        val dataModel = mapOf(
+            "table" to table,
+            "schema" to schema,
+            "options" to options,
+            "mermaidDiagram" to mermaidDiagram
+        )
+        
+        FileWriter(tableFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+        
+        // Generate ER diagram page for table
+        val tableErDiagramFile = File(tableDir, "${table.name}-er-diagram.html")
+        generateErDiagramPageForTable(table, schema, metadata, tableErDiagramFile, options)
+    }
+    
+    private fun generateErDiagramPage(
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        schemaDir: File,
+        options: GenerationOptions
+    ) {
+        val erDiagramFile = File(schemaDir, "er-diagram.html")
+        val template = templateConfig.getTemplate("er-diagram.ftl")
+        val mermaidDiagramRaw = MermaidDiagramGenerator.generateErDiagram(schema, metadata, options)
+        // Extract Mermaid code from markdown format (remove ```mermaid and ```)
+        val mermaidDiagram = mermaidDiagramRaw
+            .replace("```mermaid", "")
+            .replace("```", "")
+            .trim()
+        
+        val dataModel = mapOf(
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "mermaidDiagram" to mermaidDiagram
+        )
+        
+        FileWriter(erDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateErDiagramPageForTable(
+        table: ru.fso13.dbdocgen.core.metadata.Table,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        erDiagramFile: File,
+        options: GenerationOptions
+    ) {
+        val template = templateConfig.getTemplate("er-diagram.ftl")
+        val mermaidDiagramRaw = MermaidDiagramGenerator.generateErDiagramForTable(table, schema, metadata, options)
+        // Extract Mermaid code from markdown format (remove ```mermaid and ```)
+        val mermaidDiagram = mermaidDiagramRaw
+            .replace("```mermaid", "")
+            .replace("```", "")
+            .trim()
+        
+        val dataModel = mapOf(
+            "table" to table,
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "mermaidDiagram" to mermaidDiagram
+        )
+        
+        FileWriter(erDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun copyResources(outputPath: File) {
+        // Create js directory
+        val jsDir = File(outputPath, "js")
+        jsDir.mkdirs()
+        
+        // Copy JavaScript files
+        val jsFiles = listOf("app.js")
+        jsFiles.forEach { jsFile ->
+            val resource = HtmlDocumentationGenerator::class.java.getResourceAsStream("/templates/html/js/$jsFile")
+            if (resource != null) {
+                val targetFile = File(jsDir, jsFile)
+                targetFile.outputStream().use { output ->
+                    resource.copyTo(output)
+                }
+                resource.close()
+            }
+        }
+    }
+}
+

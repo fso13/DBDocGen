@@ -5,7 +5,7 @@ plugins {
 }
 
 group = "ru.fso13"
-version = "2.2-SNAPSHOT"
+version = "0.1.0"
 
 repositories {
     mavenCentral()

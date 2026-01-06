@@ -1,1 +1,1 @@
-rootProject.name = "PGDocGen"
+rootProject.name = "DBDocGen"

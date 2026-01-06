@@ -1,5 +1,5 @@
 /**
- * PGDocGen HTML Documentation - Main JavaScript
+ * DBDocGen HTML Documentation - Main JavaScript
  * Provides search, navigation, and theme switching functionality
  */
 
@@ -10,7 +10,7 @@
     const ThemeManager = {
         init: function() {
             // Check for saved theme preference or default to light
-            const savedTheme = localStorage.getItem('pgdocgen-theme') || 'light';
+            const savedTheme = localStorage.getItem('dbdocgen-theme') || 'light';
             this.setTheme(savedTheme);
             
             // Setup theme toggle button
@@ -32,7 +32,7 @@
                 document.body.classList.add('light-theme');
                 document.body.classList.remove('dark-theme');
             }
-            localStorage.setItem('pgdocgen-theme', theme);
+            localStorage.setItem('dbdocgen-theme', theme);
             
             // Update toggle button icon
             const themeToggle = document.getElementById('theme-toggle');

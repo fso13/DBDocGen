@@ -317,7 +317,7 @@
             </div>
         </div>
         <div class="breadcrumb">
-            <a href="../index.html">Home</a> / <a href="schema.html">Schema: ${schema.name}</a>
+            <a href="../../index.html">Home</a> / <a href="schema.html">Schema: ${schema.name}</a>
         </div>
         
         <header>
@@ -329,6 +329,17 @@
                 <div style="margin-top: 10px; opacity: 0.9;"><em>${schema.comment}</em></div>
             </#if>
         </header>
+        
+        <#if mermaidDiagram?? && mermaidDiagram?has_content>
+            <div class="content">
+                <h2>Entity Relationship Diagram</h2>
+                <p style="margin-bottom: 15px;">
+                    <a href="er-diagram.html" style="display: inline-block; padding: 10px 20px; background: #667eea; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
+                        View Full ER Diagram →
+                    </a>
+                </p>
+            </div>
+        </#if>
         
         <#if tables?has_content>
             <div class="content">
