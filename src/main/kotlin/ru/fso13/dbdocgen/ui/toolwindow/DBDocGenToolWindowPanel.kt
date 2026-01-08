@@ -108,9 +108,28 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
     }
     
     private fun setupTreeSelectionListener() {
-        treePanel.setSelectionListener { table, schema ->
-            if (table != null && schema != null) {
-                detailsPanel.showTable(table, schema)
+        treePanel.setSelectionListener { obj, schema ->
+            if (obj != null && schema != null) {
+                when (obj) {
+                    is ru.fso13.dbdocgen.core.metadata.Table -> {
+                        detailsPanel.showTable(obj, schema)
+                    }
+                    is ru.fso13.dbdocgen.core.metadata.View -> {
+                        detailsPanel.showView(obj, schema)
+                    }
+                    is ru.fso13.dbdocgen.core.metadata.Function -> {
+                        detailsPanel.showFunction(obj, schema)
+                    }
+                    is ru.fso13.dbdocgen.core.metadata.Sequence -> {
+                        detailsPanel.showSequence(obj, schema)
+                    }
+                    is ru.fso13.dbdocgen.core.metadata.Trigger -> {
+                        detailsPanel.showTrigger(obj, schema)
+                    }
+                    else -> {
+                        detailsPanel.showEmptyState()
+                    }
+                }
             } else {
                 detailsPanel.showEmptyState()
             }

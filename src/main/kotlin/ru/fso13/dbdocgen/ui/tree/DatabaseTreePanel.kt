@@ -2,9 +2,7 @@ package ru.fso13.dbdocgen.ui.tree
 
 import com.intellij.openapi.project.Project
 import ru.fso13.dbdocgen.core.connection.ConnectionManager
-import ru.fso13.dbdocgen.core.metadata.DatabaseMetadata
-import ru.fso13.dbdocgen.core.metadata.Schema
-import ru.fso13.dbdocgen.core.metadata.Table
+import ru.fso13.dbdocgen.core.metadata.*
 import javax.swing.*
 import javax.swing.event.TreeSelectionEvent
 import javax.swing.tree.DefaultMutableTreeNode
@@ -21,7 +19,7 @@ class DatabaseTreePanel(
     private val rootNode = DefaultMutableTreeNode("Database")
     private val treeModel = DefaultTreeModel(rootNode)
     private var currentMetadata: DatabaseMetadata? = null
-    private var selectionListener: ((Table?, Schema?) -> Unit)? = null
+    private var selectionListener: ((Any?, Schema?) -> Unit)? = null
     
     init {
         tree = JTree(treeModel)
@@ -36,7 +34,7 @@ class DatabaseTreePanel(
         viewport.view = tree
     }
     
-    fun setSelectionListener(listener: (Table?, Schema?) -> Unit) {
+    fun setSelectionListener(listener: (Any?, Schema?) -> Unit) {
         selectionListener = listener
     }
     
@@ -44,19 +42,20 @@ class DatabaseTreePanel(
         val selectedNode = tree.lastSelectedPathComponent as? DefaultMutableTreeNode ?: return
         val userObject = selectedNode.userObject
         
-        // Try to find table from selected node
-        val table = findTableFromNode(selectedNode)
+        // Try to find object from selected node (Table, View, Function, Sequence, Trigger)
+        val obj = findObjectFromNode(selectedNode)
         val schema = findSchemaFromNode(selectedNode)
         
-        selectionListener?.invoke(table, schema)
+        selectionListener?.invoke(obj, schema)
     }
     
-    private fun findTableFromNode(node: DefaultMutableTreeNode): Table? {
+    private fun findObjectFromNode(node: DefaultMutableTreeNode): Any? {
         if (currentMetadata == null) return null
         
-        // Navigate up to find table name
+        // Navigate up to find object name and type
         var currentNode: DefaultMutableTreeNode? = node
-        var tableName: String? = null
+        var objectName: String? = null
+        var objectType: String? = null
         var schemaName: String? = null
         
         while (currentNode != null && currentNode != rootNode) {
@@ -65,24 +64,68 @@ class DatabaseTreePanel(
                 obj is String && obj.startsWith("Schema: ") -> {
                     schemaName = obj.substring(8) // Remove "Schema: " prefix
                 }
-                obj is String && !obj.contains("(") && !obj.contains(":") && tableName == null -> {
-                    // This might be a table name
-                    // Check if parent is "Tables" node or if current node is directly under "Tables"
+                obj is String && obj.startsWith("Tables") -> {
+                    objectType = "Table"
+                }
+                obj is String && obj.startsWith("Views") -> {
+                    objectType = "View"
+                }
+                obj is String && obj.startsWith("Functions") -> {
+                    objectType = "Function"
+                }
+                obj is String && obj.startsWith("Sequences") -> {
+                    objectType = "Sequence"
+                }
+                obj is String && obj.startsWith("Triggers") -> {
+                    objectType = "Trigger"
+                }
+                obj is String && !obj.contains("(") && !obj.contains(":") && objectName == null -> {
+                    // This might be an object name
                     val parent = currentNode.parent as? DefaultMutableTreeNode
                     val parentObj = parent?.userObject?.toString() ?: ""
-                    if (parentObj.startsWith("Tables")) {
-                        tableName = obj
+                    if (parentObj.startsWith("Tables") || parentObj.startsWith("Views") || 
+                        parentObj.startsWith("Functions") || parentObj.startsWith("Sequences") ||
+                        parentObj.startsWith("Triggers")) {
+                        objectName = obj
                     }
                 }
             }
             currentNode = currentNode.parent as? DefaultMutableTreeNode
         }
         
-        if (tableName != null && schemaName != null) {
-            return currentMetadata?.schemas
-                ?.find { it.name == schemaName }
-                ?.tables
-                ?.find { it.name == tableName }
+        if (objectName != null && objectType != null && schemaName != null) {
+            val schema = currentMetadata?.schemas?.find { it.name == schemaName } ?: return null
+            
+            return when (objectType) {
+                "Table" -> schema.tables.find { it.name == objectName }
+                "View" -> schema.views.find { it.name == objectName }
+                "Function" -> schema.functions.find { it.name == objectName }
+                "Sequence" -> schema.sequences.find { it.name == objectName }
+                "Trigger" -> {
+                    // For triggers, we need to find the table first
+                    // Navigate up: Trigger -> Triggers -> Table -> Tables -> Schema
+                    var triggerNode: DefaultMutableTreeNode? = node
+                    var tableName: String? = null
+                    
+                    while (triggerNode != null && triggerNode != rootNode) {
+                        val parent = triggerNode.parent as? DefaultMutableTreeNode
+                        val parentObj = parent?.userObject?.toString() ?: ""
+                        
+                        if (parentObj.startsWith("Triggers")) {
+                            // Found Triggers node, now get the table node
+                            val tableNode = parent?.parent as? DefaultMutableTreeNode
+                            tableName = tableNode?.userObject?.toString()
+                            break
+                        }
+                        triggerNode = parent
+                    }
+                    
+                    if (tableName != null && objectName != null) {
+                        schema.tables.find { it.name == tableName }?.triggers?.find { it.name == objectName }
+                    } else null
+                }
+                else -> null
+            }
         }
         
         return null
@@ -138,6 +181,46 @@ class DatabaseTreePanel(
                             columnsNode.add(DefaultMutableTreeNode(column.name))
                         }
                     }
+                    
+                    // Add triggers
+                    if (table.triggers.isNotEmpty()) {
+                        val triggersNode = DefaultMutableTreeNode("Triggers (${table.triggers.size})")
+                        tableNode.add(triggersNode)
+                        
+                        table.triggers.forEach { trigger ->
+                            triggersNode.add(DefaultMutableTreeNode(trigger.name))
+                        }
+                    }
+                }
+            }
+            
+            // Add views
+            if (schema.views.isNotEmpty()) {
+                val viewsNode = DefaultMutableTreeNode("Views (${schema.views.size})")
+                schemaNode.add(viewsNode)
+                
+                schema.views.forEach { view ->
+                    viewsNode.add(DefaultMutableTreeNode(view.name))
+                }
+            }
+            
+            // Add functions
+            if (schema.functions.isNotEmpty()) {
+                val functionsNode = DefaultMutableTreeNode("Functions (${schema.functions.size})")
+                schemaNode.add(functionsNode)
+                
+                schema.functions.forEach { function ->
+                    functionsNode.add(DefaultMutableTreeNode(function.name))
+                }
+            }
+            
+            // Add sequences
+            if (schema.sequences.isNotEmpty()) {
+                val sequencesNode = DefaultMutableTreeNode("Sequences (${schema.sequences.size})")
+                schemaNode.add(sequencesNode)
+                
+                schema.sequences.forEach { sequence ->
+                    sequencesNode.add(DefaultMutableTreeNode(sequence.name))
                 }
             }
         }
