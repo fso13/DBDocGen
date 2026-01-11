@@ -8,6 +8,7 @@ import ru.fso13.dbdocgen.core.metadata.DatabaseMetadata
 import ru.fso13.dbdocgen.ui.components.SchemaTableSelector
 import ru.fso13.dbdocgen.visualization.er.ErDiagramOptions
 import ru.fso13.dbdocgen.visualization.dependencies.DependencyGraphOptions
+import ru.fso13.dbdocgen.visualization.functions.FunctionCallGraphOptions
 import java.awt.BorderLayout
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
@@ -34,16 +35,29 @@ class VisualizationDialog(
     private val showDataTypesCheckbox = JCheckBox("Show Data Types", true)
     private val showPrimaryKeysCheckbox = JCheckBox("Show Primary Keys", true)
     private val showForeignKeysCheckbox = JCheckBox("Show Foreign Keys", true)
+    private val showIndexesCheckbox = JCheckBox("Show Indexes", false)
+    private val exportFormatCombo = JComboBox<ErDiagramExportFormat>(ErDiagramExportFormat.values())
+    private val tablePrefixField = JTextField()
     
     // Dependency Graph options
     private val showSchemaNameCheckbox = JCheckBox("Show Schema Name", true)
     private val colorByDepthCheckbox = JCheckBox("Color by Depth", true)
     private val showCyclesCheckbox = JCheckBox("Highlight Cycles", true)
     
+    // Function Call Graph options
+    private val functionShowSchemaNameCheckbox = JCheckBox("Show Schema Name", true)
+    private val functionShowLanguageCheckbox = JCheckBox("Show Language", true)
+    private val functionColorByDepthCheckbox = JCheckBox("Color by Depth", true)
+    private val functionShowRecursionCheckbox = JCheckBox("Highlight Recursion", true)
+    private val functionIncludeBuiltinCheckbox = JCheckBox("Include Built-in Functions", false)
+    
     // Options panel container
     private val optionsPanel = JPanel(GridBagLayout())
     private val erOptionsPanel = JPanel(GridBagLayout())
     private val dependencyOptionsPanel = JPanel(GridBagLayout())
+    private val functionCallGraphOptionsPanel = JPanel(GridBagLayout())
+    private val topPanel = JPanel(GridBagLayout())
+    private val formatLabel = JLabel("Export Format:")
     
     private var outputFile: File? = null
     
@@ -51,6 +65,15 @@ class VisualizationDialog(
         ER_DIAGRAM("ER Diagram (PlantUML)"),
         DEPENDENCY_GRAPH("Dependency Graph"),
         FUNCTION_CALL_GRAPH("Function Call Graph");
+        
+        override fun toString(): String = displayName
+    }
+    
+    enum class ErDiagramExportFormat(val displayName: String, val extension: String) {
+        PLANTUML("PlantUML (.puml)", "puml"),
+        PNG("PNG Image", "png"),
+        SVG("SVG Image", "svg"),
+        PDF("PDF Document", "pdf");
         
         override fun toString(): String = displayName
     }
@@ -79,11 +102,16 @@ class VisualizationDialog(
         // Update options panel when visualization type changes
         visualizationTypeCombo.addActionListener {
             updateOptionsPanel()
+            updateExportFormatVisibility()
         }
+        
+        // Initialize export format visibility
+        updateExportFormatVisibility()
         
         // Initialize options panels
         createErOptionsPanel()
         createDependencyOptionsPanel()
+        createFunctionCallGraphOptionsPanel()
         updateOptionsPanel()
     }
     
@@ -91,7 +119,6 @@ class VisualizationDialog(
         val mainPanel = JPanel(BorderLayout())
         
         // Top panel with visualization type and output path
-        val topPanel = JPanel(GridBagLayout())
         val gbc = GridBagConstraints()
         gbc.insets = java.awt.Insets(5, 5, 5, 5)
         gbc.anchor = GridBagConstraints.WEST
@@ -119,6 +146,19 @@ class VisualizationDialog(
         gbc.fill = GridBagConstraints.NONE
         gbc.weightx = 0.0
         topPanel.add(browseButton, gbc)
+        
+        // Export format (only for ER diagrams)
+        gbc.gridx = 0
+        gbc.gridy = 2
+        gbc.fill = GridBagConstraints.NONE
+        gbc.weightx = 0.0
+        formatLabel.isVisible = visualizationTypeCombo.selectedItem == VisualizationType.ER_DIAGRAM
+        topPanel.add(formatLabel, gbc)
+        gbc.gridx = 1
+        gbc.fill = GridBagConstraints.HORIZONTAL
+        gbc.weightx = 1.0
+        exportFormatCombo.isVisible = visualizationTypeCombo.selectedItem == VisualizationType.ER_DIAGRAM
+        topPanel.add(exportFormatCombo, gbc)
         
         mainPanel.add(topPanel, BorderLayout.NORTH)
         
@@ -189,6 +229,32 @@ class VisualizationDialog(
         
         gbc.gridy = 4
         erOptionsPanel.add(showForeignKeysCheckbox, gbc)
+        
+        gbc.gridy = 5
+        erOptionsPanel.add(showIndexesCheckbox, gbc)
+        
+        gbc.gridy = 6
+        erOptionsPanel.add(JSeparator(), gbc)
+        
+        gbc.gridy = 7
+        erOptionsPanel.add(JLabel("<html><b>Filter Options:</b></html>"), gbc)
+        
+        gbc.gridy = 8
+        erOptionsPanel.add(JLabel("Table Name Prefixes (comma-separated):"), gbc)
+        
+        gbc.gridy = 9
+        gbc.fill = GridBagConstraints.HORIZONTAL
+        gbc.weightx = 1.0
+        tablePrefixField.toolTipText = "Enter table name prefixes separated by commas (e.g., user_, order_)"
+        erOptionsPanel.add(tablePrefixField, gbc)
+    }
+    
+    private fun updateExportFormatVisibility() {
+        val isErDiagram = visualizationTypeCombo.selectedItem == VisualizationType.ER_DIAGRAM
+        formatLabel.isVisible = isErDiagram
+        exportFormatCombo.isVisible = isErDiagram
+        topPanel.revalidate()
+        topPanel.repaint()
     }
     
     private fun createDependencyOptionsPanel() {
@@ -208,6 +274,31 @@ class VisualizationDialog(
         
         gbc.gridy = 3
         dependencyOptionsPanel.add(showCyclesCheckbox, gbc)
+    }
+    
+    private fun createFunctionCallGraphOptionsPanel() {
+        val gbc = GridBagConstraints()
+        gbc.insets = java.awt.Insets(5, 5, 5, 5)
+        gbc.anchor = GridBagConstraints.WEST
+        gbc.gridx = 0
+        gbc.gridy = 0
+        
+        functionCallGraphOptionsPanel.add(JLabel("<html><b>Function Call Graph Options:</b></html>"), gbc)
+        
+        gbc.gridy = 1
+        functionCallGraphOptionsPanel.add(functionShowSchemaNameCheckbox, gbc)
+        
+        gbc.gridy = 2
+        functionCallGraphOptionsPanel.add(functionShowLanguageCheckbox, gbc)
+        
+        gbc.gridy = 3
+        functionCallGraphOptionsPanel.add(functionColorByDepthCheckbox, gbc)
+        
+        gbc.gridy = 4
+        functionCallGraphOptionsPanel.add(functionShowRecursionCheckbox, gbc)
+        
+        gbc.gridy = 5
+        functionCallGraphOptionsPanel.add(functionIncludeBuiltinCheckbox, gbc)
     }
     
     private fun updateOptionsPanel() {
@@ -230,7 +321,7 @@ class VisualizationDialog(
                 optionsPanel.add(dependencyOptionsPanel, gbc)
             }
             VisualizationType.FUNCTION_CALL_GRAPH -> {
-                optionsPanel.add(JLabel("Options for function call graph will be available soon"), gbc)
+                optionsPanel.add(functionCallGraphOptionsPanel, gbc)
             }
             else -> {
                 // No specific options
@@ -244,15 +335,24 @@ class VisualizationDialog(
     
     fun getErDiagramOptions(): ErDiagramOptions {
         // getSelectedSchemas() and getSelectedTableNames() already return empty list if all are selected
+        val tablePrefixes = tablePrefixField.text.trim()
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        
         return ErDiagramOptions(
             schemaFilter = schemaTableSelector.getSelectedSchemas(),
             tableFilter = schemaTableSelector.getSelectedTableNames(),
+            tableNamePrefixes = tablePrefixes,
             showColumns = showColumnsCheckbox.isSelected,
             showDataTypes = showDataTypesCheckbox.isSelected,
             showPrimaryKeys = showPrimaryKeysCheckbox.isSelected,
-            showForeignKeys = showForeignKeysCheckbox.isSelected
+            showForeignKeys = showForeignKeysCheckbox.isSelected,
+            showIndexes = showIndexesCheckbox.isSelected
         )
     }
+    
+    fun getErDiagramExportFormat(): ErDiagramExportFormat = exportFormatCombo.selectedItem as ErDiagramExportFormat
     
     fun getDependencyGraphOptions(): DependencyGraphOptions {
         // getSelectedSchemas() and getSelectedTableNames() already return empty list if all are selected
@@ -262,6 +362,20 @@ class VisualizationDialog(
             showSchemaName = showSchemaNameCheckbox.isSelected,
             colorByDepth = colorByDepthCheckbox.isSelected,
             showCycles = showCyclesCheckbox.isSelected
+        )
+    }
+    
+    fun getFunctionCallGraphOptions(): FunctionCallGraphOptions {
+        // getSelectedSchemas() already returns empty list if all are selected
+        // For functions, we use schema filter only (function filter is empty = all functions)
+        return FunctionCallGraphOptions(
+            schemaFilter = schemaTableSelector.getSelectedSchemas(),
+            functionFilter = emptyList(), // All functions (could be extended later with function selector)
+            showSchemaName = functionShowSchemaNameCheckbox.isSelected,
+            showLanguage = functionShowLanguageCheckbox.isSelected,
+            colorByDepth = functionColorByDepthCheckbox.isSelected,
+            showRecursion = functionShowRecursionCheckbox.isSelected,
+            includeBuiltinFunctions = functionIncludeBuiltinCheckbox.isSelected
         )
     }
 }

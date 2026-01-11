@@ -7,8 +7,10 @@ import ru.fso13.dbdocgen.core.connection.ConnectionManager
 import ru.fso13.dbdocgen.core.connection.ConnectionProfileService
 import ru.fso13.dbdocgen.core.connection.SslMode
 import ru.fso13.dbdocgen.utils.i18n.I18n
+import ru.fso13.dbdocgen.utils.logging.DBDocGenLogger
 import java.awt.GridBagConstraints
 import java.awt.GridBagLayout
+import java.util.*
 import javax.swing.*
 
 /**
@@ -27,6 +29,7 @@ class ConnectionDialog(project: Project) : DialogWrapper(project) {
     private val testButton = JButton(I18n.get("connection.test"))
     
     private var connectionConfig: ConnectionConfig? = null
+    private var editingConfigId: String? = null
     
     init {
         title = I18n.get("connection.title")
@@ -239,6 +242,7 @@ class ConnectionDialog(project: Project) : DialogWrapper(project) {
         }
         
         return ConnectionConfig(
+            id = editingConfigId ?: UUID.randomUUID().toString(),
             name = name,
             host = host,
             port = port,
@@ -254,13 +258,65 @@ class ConnectionDialog(project: Project) : DialogWrapper(project) {
     override fun doOKAction() {
         val config = buildConnectionConfig()
         if (config != null) {
-            connectionConfig = config
-            // Save profile if requested
+            // Warn if trying to save password but password is empty
+            if (config.savePassword && config.password == null) {
+                val result = JOptionPane.showConfirmDialog(
+                    contentPanel,
+                    "You selected 'Save password' but no password was entered.\n\n" +
+                            "The connection profile will be saved, but you will need to enter the password each time you connect.\n\n" +
+                            "Do you want to continue?",
+                    "No Password Entered",
+                    JOptionPane.YES_NO_OPTION,
+                    JOptionPane.WARNING_MESSAGE
+                )
+                if (result != JOptionPane.YES_OPTION) {
+                    return
+                }
+            }
+            
+                    connectionConfig = config
+            // Always save profile if savePassword is enabled (even if password is null, to update other settings)
+            // This ensures the profile is updated with the latest configuration
             if (config.savePassword) {
-                ConnectionProfileService.getInstance().saveProfile(config)
+                // Save synchronously to ensure password is stored before connection attempt
+                try {
+                    // Log password status before saving
+                    val hasPassword = config.password != null && config.password!!.isNotEmpty()
+                    DBDocGenLogger.info("ConnectionDialog: Saving profile with savePassword=true, hasPassword=$hasPassword, password length: ${config.password?.length ?: 0}")
+                    
+                    // Save profile (password saving is asynchronous)
+                    ConnectionProfileService.getInstance().saveProfile(config)
+                } catch (e: Exception) {
+                    DBDocGenLogger.error("Failed to save connection profile", e)
+                    JOptionPane.showMessageDialog(
+                        contentPanel,
+                        "Failed to save connection profile: ${e.message}",
+                        "Save Error",
+                        JOptionPane.ERROR_MESSAGE
+                    )
+                    return
+                }
             }
             super.doOKAction()
         }
+    }
+    
+    /**
+     * Pre-fill dialog fields with existing connection config
+     */
+    fun setConnectionConfig(config: ConnectionConfig) {
+        editingConfigId = config.id
+        nameField.text = config.name
+        hostField.text = config.host
+        portField.text = config.port.toString()
+        databaseField.text = config.database
+        usernameField.text = config.username
+        // Don't pre-fill password for security reasons
+        passwordField.text = ""
+        useSslCheckbox.isSelected = config.useSsl
+        sslModeCombo.selectedItem = config.sslMode
+        // Always enable save password when editing existing profile that requires password
+        savePasswordCheckbox.isSelected = true
     }
     
     fun getConnectionConfig(): ConnectionConfig? = connectionConfig

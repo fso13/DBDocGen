@@ -1,5 +1,6 @@
 package ru.fso13.dbdocgen.ui.toolwindow
 
+import com.intellij.openapi.application.ApplicationManager
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
 import ru.fso13.dbdocgen.core.analyzer.DatabaseMetadataAnalyzer
@@ -8,13 +9,17 @@ import ru.fso13.dbdocgen.generator.markdown.MarkdownDocumentationGenerator
 import ru.fso13.dbdocgen.generator.pdf.PdfDocumentationGenerator
 import ru.fso13.dbdocgen.ui.dialogs.GenerateDocumentationDialog
 import ru.fso13.dbdocgen.ui.dialogs.VisualizationDialog
+import ru.fso13.dbdocgen.ui.dialogs.ExportDdlDialog
+import ru.fso13.dbdocgen.core.export.DdlExporter
 import ru.fso13.dbdocgen.visualization.er.ErDiagramGenerator
 import ru.fso13.dbdocgen.visualization.dependencies.DependencyDiagramGenerator
+import ru.fso13.dbdocgen.visualization.functions.FunctionCallGraphGenerator
 import ru.fso13.dbdocgen.core.connection.ConnectionConfig
 import ru.fso13.dbdocgen.core.connection.ConnectionManager
 import ru.fso13.dbdocgen.core.connection.ConnectionProfileService
 import ru.fso13.dbdocgen.core.connection.DatabaseConnection
 import ru.fso13.dbdocgen.ui.dialogs.ConnectionDialog
+import ru.fso13.dbdocgen.ui.dialogs.ReportsDialog
 import ru.fso13.dbdocgen.ui.tree.DatabaseTreePanel
 import ru.fso13.dbdocgen.ui.details.DetailsPanel
 import ru.fso13.dbdocgen.utils.i18n.I18n
@@ -38,6 +43,8 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
     private val refreshButton = JButton(I18n.get("toolwindow.refresh"))
     private val generateButton = JButton(I18n.get("toolwindow.generate"))
     private val visualizeButton = JButton(I18n.get("toolwindow.visualize"))
+    private val exportDdlButton = JButton("Export DDL")
+    private val reportsButton = JButton("Reports")
     
     init {
         createToolbar()
@@ -96,6 +103,20 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
         }
         toolbar.add(visualizeButton)
         
+        // Export DDL button
+        exportDdlButton.isEnabled = false
+        exportDdlButton.addActionListener {
+            exportDdl()
+        }
+        toolbar.add(exportDdlButton)
+        
+        // Reports button
+        reportsButton.isEnabled = false
+        reportsButton.addActionListener {
+            showReports()
+        }
+        toolbar.add(reportsButton)
+        
         add(toolbar, BorderLayout.NORTH)
     }
     
@@ -126,6 +147,17 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
                     is ru.fso13.dbdocgen.core.metadata.Trigger -> {
                         detailsPanel.showTrigger(obj, schema)
                     }
+                    is ru.fso13.dbdocgen.core.metadata.Column -> {
+                        // For columns, show the parent table
+                        val table = schema.tables.find { table ->
+                            table.columns.any { it.name == obj.name && it.tableName == obj.tableName }
+                        }
+                        if (table != null) {
+                            detailsPanel.showTable(table, schema)
+                        } else {
+                            detailsPanel.showEmptyState()
+                        }
+                    }
                     else -> {
                         detailsPanel.showEmptyState()
                     }
@@ -153,12 +185,7 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
             currentConnection = connection
             currentConfig = config
             
-            // Save profile if requested
-            if (config.savePassword) {
-                ConnectionProfileService.getInstance().saveProfile(config)
-            }
-            
-            // Add to combo box if not already there
+            // Add to combo box if not already there (do it in EDT)
             var found = false
             for (i in 0 until connectionCombo.itemCount) {
                 if (connectionCombo.getItemAt(i) == config.name) {
@@ -171,18 +198,64 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
             }
             connectionCombo.selectedItem = config.name
             
-            // Load database metadata
-            loadDatabaseMetadata()
-            
             // Enable buttons
             refreshButton.isEnabled = true
             generateButton.isEnabled = true
             visualizeButton.isEnabled = true
+            exportDdlButton.isEnabled = true
+            reportsButton.isEnabled = true
+            
+            // Save profile if requested
+            if (config.savePassword) {
+                try {
+                    DBDocGenLogger.info("DBDocGenToolWindowPanel: Saving profile '${config.name}' with savePassword=true, password is null: ${config.password == null}, password length: ${config.password?.length ?: 0}")
+                    
+                    // Check if password is present before saving
+                    if (config.password == null || config.password!!.isEmpty()) {
+                        DBDocGenLogger.warn("Attempting to save profile '${config.name}' with savePassword=true but password is null or empty")
+                        // Try to load password from PasswordSafe first
+                        val existingProfile = ConnectionProfileService.getInstance().loadProfile(config.id)
+                        if (existingProfile?.password != null) {
+                            // Use existing password if available
+                            val configWithPassword = config.copy(password = existingProfile.password)
+                            DBDocGenLogger.info("Using existing password from PasswordSafe for profile: ${config.name}")
+                            ConnectionProfileService.getInstance().saveProfile(configWithPassword)
+                        } else {
+                            DBDocGenLogger.warn("No password available for profile '${config.name}', saving without password")
+                            ConnectionProfileService.getInstance().saveProfile(config)
+                        }
+                    } else {
+                        // Save with password
+                        DBDocGenLogger.info("Saving profile with password (length: ${config.password!!.length}) for: ${config.name}")
+                        ConnectionProfileService.getInstance().saveProfile(config)
+                    }
+                } catch (e: Exception) {
+                    DBDocGenLogger.error("Failed to save connection profile", e)
+                    SwingUtilities.invokeLater {
+                        Messages.showWarningDialog(
+                            "Failed to save connection profile: ${e.message}",
+                            "Warning"
+                        )
+                    }
+                }
+            }
+            
+            // Load database metadata
+            loadDatabaseMetadata()
             
         } catch (e: Exception) {
+            val errorMessage = e.message ?: "Unknown error"
+            val displayMessage = if (errorMessage.contains("SCRAM") && errorMessage.contains("no password")) {
+                "Password is required for database connection.\n\n" +
+                        "The server requires SCRAM-based authentication, but no password was provided.\n\n" +
+                        "Please edit the connection and enter a password."
+            } else {
+                I18n.get("connection.failed") + ": $errorMessage"
+            }
+            
             JOptionPane.showMessageDialog(
                 this,
-                I18n.get("connection.failed") + ": ${e.message}",
+                displayMessage,
                 I18n.get("error.connection"),
                 JOptionPane.ERROR_MESSAGE
             )
@@ -317,13 +390,36 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
                         when (visualizationType) {
                             VisualizationDialog.VisualizationType.ER_DIAGRAM -> {
                                 val options = dialog.getErDiagramOptions()
+                                val exportFormat = dialog.getErDiagramExportFormat()
                                 val generator = ErDiagramGenerator()
-                                val diagramFile = File(outputFile, "${metadata.databaseName}_er_diagram.puml")
-                                generator.generatePlantUml(metadata, diagramFile, options)
+                                
+                                val diagramFile = when (exportFormat) {
+                                    VisualizationDialog.ErDiagramExportFormat.PLANTUML -> {
+                                        File(outputFile, "${metadata.databaseName}_er_diagram.puml").also {
+                                            generator.generatePlantUml(metadata, it, options)
+                                        }
+                                    }
+                                    VisualizationDialog.ErDiagramExportFormat.PNG -> {
+                                        File(outputFile, "${metadata.databaseName}_er_diagram.png").also {
+                                            generator.generatePng(metadata, it, options)
+                                        }
+                                    }
+                                    VisualizationDialog.ErDiagramExportFormat.SVG -> {
+                                        File(outputFile, "${metadata.databaseName}_er_diagram.svg").also {
+                                            generator.generateSvg(metadata, it, options)
+                                        }
+                                    }
+                                    VisualizationDialog.ErDiagramExportFormat.PDF -> {
+                                        File(outputFile, "${metadata.databaseName}_er_diagram.pdf").also {
+                                            generator.generatePdf(metadata, it, options)
+                                        }
+                                    }
+                                }
                                 
                                 SwingUtilities.invokeLater {
+                                    val formatName = exportFormat.displayName
                                     Messages.showInfoMessage(
-                                        "ER diagram generated successfully!\n\nLocation: ${diagramFile.absolutePath}\n\nYou can view it using PlantUML or online at http://www.plantuml.com/plantuml/uml/",
+                                        "ER diagram generated successfully as $formatName!\n\nLocation: ${diagramFile.absolutePath}",
                                         "Success"
                                     )
                                 }
@@ -342,10 +438,15 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
                                 }
                             }
                             VisualizationDialog.VisualizationType.FUNCTION_CALL_GRAPH -> {
+                                val options = dialog.getFunctionCallGraphOptions()
+                                val generator = FunctionCallGraphGenerator()
+                                val diagramFile = File(outputFile, "${metadata.databaseName}_function_call_graph.puml")
+                                generator.generatePlantUml(metadata, diagramFile, options)
+                                
                                 SwingUtilities.invokeLater {
                                     Messages.showInfoMessage(
-                                        "Function call graph visualization will be implemented soon",
-                                        "Coming Soon"
+                                        "Function call graph generated successfully!\n\nLocation: ${diagramFile.absolutePath}\n\nYou can view it using PlantUML or online at http://www.plantuml.com/plantuml/uml/",
+                                        "Success"
                                     )
                                 }
                             }
@@ -362,6 +463,67 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
                 }.start()
             }
         }
+    }
+    
+    private fun exportDdl() {
+        val metadata = currentMetadata
+        val connection = currentConnection
+        if (metadata == null || connection == null) {
+            Messages.showWarningDialog(
+                "Please connect to a database and load metadata first",
+                "No Database Connection"
+            )
+            return
+        }
+        
+        val dialog = ExportDdlDialog(project, metadata)
+        if (dialog.showAndGet()) {
+            val outputFile = dialog.getOutputFile()
+            val options = dialog.getExportOptions()
+            
+            if (outputFile != null) {
+                // Run export in background thread
+                Thread {
+                    try {
+                        DBDocGenLogger.info("Exporting DDL to: ${outputFile.absolutePath}")
+                        
+                        val exporter = DdlExporter(connection, metadata)
+                        val selectedSchemas = dialog.getSelectedSchemas()
+                        val selectedTables = dialog.getSelectedTableNames()
+                        exporter.exportToFile(outputFile, options, selectedSchemas, selectedTables)
+                        
+                        SwingUtilities.invokeLater {
+                            Messages.showInfoMessage(
+                                "DDL exported successfully!\n\nLocation: ${outputFile.absolutePath}",
+                                "Export Successful"
+                            )
+                        }
+                    } catch (e: Exception) {
+                        DBDocGenLogger.error("Failed to export DDL", e)
+                        SwingUtilities.invokeLater {
+                            Messages.showErrorDialog(
+                                "Failed to export DDL: ${e.message}",
+                                "Export Error"
+                            )
+                        }
+                    }
+                }.start()
+            }
+        }
+    }
+    
+    private fun showReports() {
+        val metadata = currentMetadata
+        if (metadata == null) {
+            Messages.showWarningDialog(
+                "Please connect to a database and load metadata first",
+                "No Database Metadata"
+            )
+            return
+        }
+        
+        val dialog = ReportsDialog(project, metadata)
+        dialog.show()
     }
 }
 

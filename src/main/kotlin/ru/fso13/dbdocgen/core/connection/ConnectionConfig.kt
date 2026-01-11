@@ -18,7 +18,7 @@ data class ConnectionConfig(
     val connectionTimeout: Int = 5, // seconds
     val socketTimeout: Int = 0, // 0 means no timeout
     val schemaFilter: List<String> = emptyList(), // empty means all schemas
-    val savePassword: Boolean = false
+    val savePassword: Boolean = true
 ) {
     /**
      * Build JDBC URL from configuration

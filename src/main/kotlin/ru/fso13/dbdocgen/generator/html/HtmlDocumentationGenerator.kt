@@ -118,6 +118,22 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
             .forEach { table ->
                 generateTablePage(table, schema, metadata, outputPath, options)
             }
+        
+        // Generate view pages
+        if (options.includeViews) {
+            schema.views
+                .forEach { view ->
+                    generateViewPage(view, schema, metadata, outputPath, options)
+                }
+        }
+        
+        // Generate function pages
+        if (options.includeFunctions) {
+            schema.functions
+                .forEach { function ->
+                    generateFunctionPage(function, schema, metadata, outputPath, options)
+                }
+        }
     }
     
     private fun generateTablePage(
@@ -205,6 +221,54 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         )
         
         FileWriter(erDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateViewPage(
+        view: ru.fso13.dbdocgen.core.metadata.View,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val viewDir = File(outputPath, "schemas/${schema.name}/views")
+        viewDir.mkdirs()
+        
+        val viewFile = File(viewDir, "${view.name}.html")
+        val template = templateConfig.getTemplate("view.ftl")
+        val dataModel = mapOf(
+            "view" to view,
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options
+        )
+        
+        FileWriter(viewFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateFunctionPage(
+        function: ru.fso13.dbdocgen.core.metadata.Function,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val functionDir = File(outputPath, "schemas/${schema.name}/functions")
+        functionDir.mkdirs()
+        
+        val functionFile = File(functionDir, "${function.name}.html")
+        val template = templateConfig.getTemplate("function.ftl")
+        val dataModel = mapOf(
+            "function" to function,
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options
+        )
+        
+        FileWriter(functionFile).use { writer ->
             template.process(dataModel, writer)
         }
     }

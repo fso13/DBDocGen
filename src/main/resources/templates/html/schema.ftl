@@ -380,7 +380,7 @@
                     <tbody>
                         <#list schema.views as view>
                             <tr>
-                                <td>${view.name}</td>
+                                <td><a href="views/${view.name}.html">${view.name}</a></td>
                                 <td><#if view.materialized>Materialized View<#else>View</#if></td>
                                 <td>${view.comment!""}</td>
                             </tr>
@@ -404,7 +404,7 @@
                     <tbody>
                         <#list schema.functions as function>
                             <tr>
-                                <td>${function.name}</td>
+                                <td><a href="functions/${function.name}.html">${function.name}</a></td>
                                 <td>${function.returnType}</td>
                                 <td>${function.language}</td>
                             </tr>
