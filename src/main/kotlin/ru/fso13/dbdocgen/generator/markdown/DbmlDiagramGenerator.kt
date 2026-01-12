@@ -220,9 +220,9 @@ object DbmlDiagramGenerator {
     ) {
         // Table name with schema if not public
         val tableName = if (schema.name == "public") {
-            "\"${escapeDbml(table.name)}\""
+            escapeDbml(table.name)
         } else {
-            "\"${escapeDbml(schema.name)}.${escapeDbml(table.name)}\""
+            "${escapeDbml(schema.name)}.${escapeDbml(table.name)}"
         }
         
         builder.append("Table ${tableName} {\n")
@@ -252,7 +252,7 @@ object DbmlDiagramGenerator {
             val isUnique = uniqueColumns.contains(column.name)
             
             // DBML column syntax: column_name type [pk, not null, unique, default: value, note: 'comment']
-            builder.append("    \"${escapeDbml(column.name)}\" ${formatColumnType(column, schema, metadata)}")
+            builder.append("    ${escapeDbml(column.name)} ${formatColumnType(column, schema, metadata)}")
             
             // Collect all constraints into a single block
             val constraints = mutableListOf<String>()
@@ -317,9 +317,9 @@ object DbmlDiagramGenerator {
         
         // Otherwise, generate minimal table with only required columns
         val tableName = if (fk.referencedSchema == "public") {
-            "\"${escapeDbml(fk.referencedTable)}\""
+            escapeDbml(fk.referencedTable)
         } else {
-            "\"${escapeDbml(fk.referencedSchema)}.${escapeDbml(fk.referencedTable)}\""
+            "${escapeDbml(fk.referencedSchema)}.${escapeDbml(fk.referencedTable)}"
         }
         
         builder.append("Table ${tableName} {\n")
@@ -333,7 +333,7 @@ object DbmlDiagramGenerator {
             // Assume first column is primary key (common pattern)
             val isPk = index == 0
             
-            builder.append("    \"${escapeDbml(columnName)}\" $columnType")
+            builder.append("    ${escapeDbml(columnName)} $columnType")
             
             val constraints = mutableListOf<String>()
             if (isPk) {
@@ -386,15 +386,15 @@ object DbmlDiagramGenerator {
                 
                 // Table names with schema
                 val fromTableName = if (schema.name == "public") {
-                    "\"${escapeDbml(table.name)}\""
+                    escapeDbml(table.name)
                 } else {
-                    "\"${escapeDbml(schema.name)}.${escapeDbml(table.name)}\""
+                    "${escapeDbml(schema.name)}.${escapeDbml(table.name)}"
                 }
                 
                 val toTableName = if (fk.referencedSchema == "public") {
-                    "\"${escapeDbml(fk.referencedTable)}\""
+                    escapeDbml(fk.referencedTable)
                 } else {
-                    "\"${escapeDbml(fk.referencedSchema)}.${escapeDbml(fk.referencedTable)}\""
+                    "${escapeDbml(fk.referencedSchema)}.${escapeDbml(fk.referencedTable)}"
                 }
                 
                 // DBML relationship syntax: Ref: table1.column > table2.column [delete: cascade]
@@ -402,14 +402,14 @@ object DbmlDiagramGenerator {
                 
                 // Handle composite foreign keys
                 if (fk.columns.size == 1) {
-                    builder.append("\"${escapeDbml(fk.columns[0])}\" > ${toTableName}.\"${escapeDbml(fk.referencedColumns[0])}\"")
+                    builder.append("${escapeDbml(fk.columns[0])} > ${toTableName}.${escapeDbml(fk.referencedColumns[0])}")
                 } else {
                     // For composite keys, generate multiple references
                     fk.columns.zip(fk.referencedColumns).forEachIndexed { index, (col, refCol) ->
                         if (index > 0) {
                             builder.append("\nRef: ${fromTableName}.")
                         }
-                        builder.append("\"${escapeDbml(col)}\" > ${toTableName}.\"${escapeDbml(refCol)}\"")
+                        builder.append("${escapeDbml(col)} > ${toTableName}.${escapeDbml(refCol)}")
                     }
                 }
                 
