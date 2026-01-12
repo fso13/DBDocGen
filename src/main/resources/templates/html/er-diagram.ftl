@@ -232,7 +232,7 @@
         
         <div class="diagram-container" id="diagram-container">
             <div class="diagram-wrapper" id="diagram-wrapper">
-                <div class="mermaid" id="mermaid-diagram" data-diagram="${mermaidDiagram?html}">
+                <div class="mermaid" id="mermaid-diagram" data-diagram="${mermaidDiagram}">
 ${mermaidDiagram}
                 </div>
             </div>

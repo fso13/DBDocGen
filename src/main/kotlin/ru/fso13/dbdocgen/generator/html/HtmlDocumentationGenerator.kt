@@ -1,6 +1,7 @@
 package ru.fso13.dbdocgen.generator.html
 
 import freemarker.cache.ClassTemplateLoader
+import freemarker.core.HTMLOutputFormat
 import freemarker.template.Configuration
 import freemarker.template.TemplateExceptionHandler
 import ru.fso13.dbdocgen.core.metadata.DatabaseMetadata
@@ -21,6 +22,7 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
     private val templateConfig: Configuration = Configuration(Configuration.VERSION_2_3_32).apply {
         templateLoader = ClassTemplateLoader(HtmlDocumentationGenerator::class.java, "/templates/html")
         defaultEncoding = "UTF-8"
+        outputFormat = HTMLOutputFormat.INSTANCE
         templateExceptionHandler = TemplateExceptionHandler.RETHROW_HANDLER
         logTemplateExceptions = false
         wrapUncheckedExceptions = true
@@ -308,12 +310,14 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         val dbmlDiagramFile = File(schemaDir, "dbml-diagram.html")
         val template = templateConfig.getTemplate("dbml-diagram.ftl")
         val dbmlContent = DbmlDiagramGenerator.generateDbml(schema, metadata, options)
+        val dbmlViewerScript = loadDbmlViewerScript()
         
         val dataModel = mapOf(
             "schema" to schema,
             "database" to metadata,
             "options" to options,
-            "dbmlContent" to dbmlContent
+            "dbmlContent" to dbmlContent,
+            "dbmlViewerScript" to dbmlViewerScript
         )
         
         FileWriter(dbmlDiagramFile).use { writer ->
@@ -330,13 +334,15 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
     ) {
         val template = templateConfig.getTemplate("dbml-diagram.ftl")
         val dbmlContent = DbmlDiagramGenerator.generateDbmlForTable(table, schema, metadata, options)
+        val dbmlViewerScript = loadDbmlViewerScript()
         
         val dataModel = mapOf(
             "table" to table,
             "schema" to schema,
             "database" to metadata,
             "options" to options,
-            "dbmlContent" to dbmlContent
+            "dbmlContent" to dbmlContent,
+            "dbmlViewerScript" to dbmlViewerScript
         )
         
         FileWriter(dbmlDiagramFile).use { writer ->
@@ -377,15 +383,30 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         val dbmlDiagramFile = File(outputPath, "dbml-diagram.html")
         val template = templateConfig.getTemplate("dbml-diagram.ftl")
         val dbmlContent = DbmlDiagramGenerator.generateDbmlForDatabase(metadata, options)
+        val dbmlViewerScript = loadDbmlViewerScript()
         
         val dataModel = mapOf(
             "database" to metadata,
             "options" to options,
-            "dbmlContent" to dbmlContent
+            "dbmlContent" to dbmlContent,
+            "dbmlViewerScript" to dbmlViewerScript
         )
         
         FileWriter(dbmlDiagramFile).use { writer ->
             template.process(dataModel, writer)
+        }
+    }
+    
+    private fun loadDbmlViewerScript(): String {
+        return try {
+            HtmlDocumentationGenerator::class.java.getResourceAsStream("/templates/html/js/dbml-viewer.js")
+                ?.bufferedReader(Charsets.UTF_8)
+                ?.use { it.readText() }
+                ?: throw IllegalStateException("dbml-viewer.js resource not found")
+        } catch (e: Exception) {
+            System.err.println("Error loading dbml-viewer.js: ${e.message}")
+            e.printStackTrace()
+            "" // Return empty string if file can't be loaded
         }
     }
     
@@ -395,7 +416,7 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         jsDir.mkdirs()
         
         // Copy JavaScript files
-        val jsFiles = listOf("app.js")
+        val jsFiles = listOf("app.js", "dbml-viewer.js")
         jsFiles.forEach { jsFile ->
             val resource = HtmlDocumentationGenerator::class.java.getResourceAsStream("/templates/html/js/$jsFile")
             if (resource != null) {

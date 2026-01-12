@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>DBML Diagram<#if schema??>: ${schema.name}</#if><#if table??>: ${table.name}</#if> - ${database.databaseName}</title>
-    <script type="text/javascript" src="https://unpkg.com/vis-network/standalone/umd/vis-network.min.js"></script>
     <style>
         * {
             margin: 0;
@@ -64,9 +63,40 @@
             width: 100%;
             height: calc(100vh - 200px);
             min-height: 600px;
-            background: white;
+            background: #f5f5f5;
             border-radius: 8px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+            position: relative;
+            overflow: hidden;
+        }
+        
+        #dbml-diagram canvas {
+            display: block;
+        }
+        
+        .dbml-controls {
+            position: absolute;
+            top: 10px;
+            right: 10px;
+            z-index: 100;
+            display: flex;
+            gap: 10px;
+        }
+        
+        .dbml-control-button {
+            background: white;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            padding: 8px 12px;
+            cursor: pointer;
+            font-size: 12px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            transition: all 0.2s;
+        }
+        
+        .dbml-control-button:hover {
+            background: #f0f0f0;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
         }
         
         .dbml-viewer {
@@ -302,7 +332,12 @@
                     <button class="copy-button" id="copy-button" title="Copy DBML code to clipboard">Copy</button>
                 </div>
                 <div class="dbml-content">
-                    <div id="dbml-diagram" class="loading">Loading diagram</div>
+                    <div id="dbml-diagram" class="loading">
+                        <div class="dbml-controls">
+                            <button class="dbml-control-button" id="reset-view-btn" title="Reset view">Reset View</button>
+                        </div>
+                        Loading diagram...
+                    </div>
                     <div class="dbml-code" id="dbml-code"><pre></pre></div>
                 </div>
             </div>
@@ -310,11 +345,41 @@
     </div>
     
     <!-- Store DBML content in a script tag with proper escaping -->
-    <script type="text/plain" id="dbml-content-raw">${dbmlContent?html}</script>
+    <script type="text/plain" id="dbml-content-raw">${dbmlContent?no_esc}</script>
+    
+    <#if dbmlViewerScript??>
+    <!-- DBML Viewer Script -->
+    <script>
+console.log('Starting DbmlViewer script execution...');
+try {
+${dbmlViewerScript?no_esc}
+console.log('DbmlViewer script executed successfully');
+console.log('window.DbmlViewer after script:', typeof window.DbmlViewer);
+if (typeof window.DbmlViewer === 'undefined') {
+    console.error('ERROR: window.DbmlViewer is still undefined after script execution!');
+}
+} catch (e) {
+console.error('Error executing DbmlViewer script:', e);
+console.error('Error stack:', e.stack);
+}
+console.log('DbmlViewer script block finished');
+    </script>
+    <#else>
+    <script>
+    console.error('ERROR: dbmlViewerScript is not defined in template!');
+    </script>
+    </#if>
     
     <script>
         // DBML content - read from script tag to avoid escaping issues
-        let dbmlContentRaw = document.getElementById('dbml-content-raw').textContent;
+        console.log('Initialization script starting, window.DbmlViewer:', typeof window.DbmlViewer);
+        const dbmlContentRawEl = document.getElementById('dbml-content-raw');
+        if (!dbmlContentRawEl) {
+            console.error('dbml-content-raw element not found');
+        }
+        
+        let dbmlContentRaw = dbmlContentRawEl ? dbmlContentRawEl.textContent : '';
+        console.log('Raw DBML content length:', dbmlContentRaw.length);
         
         // Decode HTML entities to normal characters (&quot; -> ", &amp; -> &, etc.)
         function decodeHtmlEntities(text) {
@@ -324,190 +389,65 @@
         }
         
         const dbmlContent = decodeHtmlEntities(dbmlContentRaw);
+        console.log('Decoded DBML content length:', dbmlContent.length);
         
-        // Simple DBML parser for visualization
-        function parseDbml(dbmlText) {
-            const tables = [];
-            const relationships = [];
-            const lines = dbmlText.split('\n');
-            let currentTable = null;
-            
-            for (let i = 0; i < lines.length; i++) {
-                const line = lines[i].trim();
-                
-                // Skip comments and empty lines
-                if (!line || line.startsWith('//')) continue;
-                
-                // Parse table
-                const tableMatch = line.match(/^Table\s+"?([^"{]+)"?\s*\{/);
-                if (tableMatch) {
-                    const tableName = tableMatch[1].trim();
-                    currentTable = {
-                        id: tables.length,
-                        name: tableName,
-                        label: tableName.split('.').pop(), // Use short name for display
-                        columns: [],
-                        x: Math.random() * 800,
-                        y: Math.random() * 600
-                    };
-                    tables.push(currentTable);
-                    continue;
-                }
-                
-                // Parse columns
-                if (currentTable && line.match(/^\s*"[^"]+"\s+\w+/)) {
-                    const colMatch = line.match(/^\s*"([^"]+)"\s+(\w+(?:\([^)]+\))?)\s*(\[.*\])?/);
-                    if (colMatch) {
-                        const colName = colMatch[1];
-                        const colType = colMatch[2];
-                        const constraints = colMatch[3] || '';
-                        const isPk = constraints.includes('[pk]');
-                        const isFk = constraints.includes('[fk]');
-                        currentTable.columns.push({
-                            name: colName,
-                            type: colType,
-                            isPk: isPk,
-                            isFk: isFk
-                        });
-                    }
-                    continue;
-                }
-                
-                // Parse relationships
-                if (line.startsWith('Ref:')) {
-                    const refMatch = line.match(/Ref:\s*"([^"]+)"\.\s*"([^"]+)"\s*>\s*"([^"]+)"\.\s*"([^"]+)"\s*(.*)/);
-                    if (refMatch) {
-                        relationships.push({
-                            fromTable: refMatch[1],
-                            fromColumn: refMatch[2],
-                            toTable: refMatch[3],
-                            toColumn: refMatch[4],
-                            options: refMatch[5] || ''
-                        });
-                    }
-                }
-                
-                // End of table
-                if (line === '}') {
-                    currentTable = null;
-                }
-            }
-            
-            return { tables, relationships };
-        }
+        // Initialize DBML diagram with custom viewer
+        let dbmlViewer = null;
         
-        // Initialize DBML diagram with vis.js
         function initDbmlDiagram() {
             const diagramEl = document.getElementById('dbml-diagram');
-            const codeEl = document.getElementById('dbml-code').querySelector('pre');
+            const codeEl = document.getElementById('dbml-code');
+            
+            if (!codeEl) {
+                console.error('dbml-code element not found');
+                return;
+            }
+            
+            const preEl = codeEl.querySelector('pre');
+            if (!preEl) {
+                console.error('pre element not found in dbml-code');
+                return;
+            }
             
             // Show DBML code
-            codeEl.textContent = dbmlContent;
+            console.log('Setting DBML code, length:', dbmlContent.length);
+            preEl.textContent = dbmlContent;
             
             try {
-                if (typeof vis === 'undefined') {
-                    throw new Error('vis.js library not loaded');
+                // Debug: check if DbmlViewer is available
+                console.log('Checking DbmlViewer availability...');
+                console.log('typeof DbmlViewer:', typeof DbmlViewer);
+                console.log('window.DbmlViewer:', window.DbmlViewer);
+                
+                if (typeof DbmlViewer === 'undefined' && typeof window.DbmlViewer === 'undefined') {
+                    throw new Error('DbmlViewer library not loaded. Check console for details.');
                 }
                 
-                const dbmlData = parseDbml(dbmlContent);
+                // Use window.DbmlViewer if DbmlViewer is not directly available
+                const ViewerClass = typeof DbmlViewer !== 'undefined' ? DbmlViewer : window.DbmlViewer;
                 
-                if (dbmlData.tables.length === 0) {
-                    diagramEl.innerHTML = '<div class="error">No tables found in DBML</div>';
-                    return;
+                // Remove loading text
+                diagramEl.innerHTML = '<div class="dbml-controls"><button class="dbml-control-button" id="reset-view-btn" title="Reset view">Reset View</button></div>';
+                
+                // Initialize viewer
+                dbmlViewer = new ViewerClass('dbml-diagram', dbmlContent);
+                
+                // Setup reset view button
+                const resetBtn = document.getElementById('reset-view-btn');
+                if (resetBtn) {
+                    resetBtn.addEventListener('click', () => {
+                        if (dbmlViewer) {
+                            dbmlViewer.resetView();
+                        }
+                    });
                 }
-                
-                // Create nodes
-                const nodes = dbmlData.tables.map((table, index) => {
-                    const label = table.label + '\n(' + table.columns.length + ' columns)';
-                    return {
-                        id: index,
-                        label: label,
-                        title: table.name,
-                        shape: 'box',
-                        color: {
-                            background: '#667eea',
-                            border: '#5568d3',
-                            highlight: {
-                                background: '#764ba2',
-                                border: '#667eea'
-                            }
-                        },
-                        font: { color: 'white', size: 14 },
-                        margin: 10
-                    };
-                });
-                
-                // Create edges from relationships
-                const edges = [];
-                dbmlData.relationships.forEach((rel, index) => {
-                    const fromTable = dbmlData.tables.find(t => 
-                        t.name === rel.fromTable || t.name.endsWith('.' + rel.fromTable)
-                    );
-                    const toTable = dbmlData.tables.find(t => 
-                        t.name === rel.toTable || t.name.endsWith('.' + rel.toTable)
-                    );
-                    
-                    if (fromTable && toTable) {
-                        edges.push({
-                            from: fromTable.id,
-                            to: toTable.id,
-                            arrows: { to: { enabled: true, scaleFactor: 1.2 } },
-                            color: { color: '#999' },
-                            label: rel.fromColumn + ' → ' + rel.toColumn,
-                            font: { align: 'middle', size: 12 }
-                        });
-                    }
-                });
-                
-                // Create network
-                const data = { nodes: nodes, edges: edges };
-                const options = {
-                    nodes: {
-                        borderWidth: 2,
-                        shadow: true,
-                        shapeProperties: {
-                            borderRadius: 5
-                        }
-                    },
-                    edges: {
-                        smooth: {
-                            type: 'continuous',
-                            roundness: 0.5
-                        },
-                        font: {
-                            color: '#333',
-                            size: 12,
-                            strokeWidth: 3,
-                            strokeColor: '#fff'
-                        }
-                    },
-                    layout: {
-                        improvedLayout: true,
-                        hierarchical: {
-                            enabled: false
-                        }
-                    },
-                    physics: {
-                        enabled: true,
-                        stabilization: {
-                            iterations: 200
-                        }
-                    },
-                    interaction: {
-                        dragNodes: true,
-                        dragView: true,
-                        zoomView: true
-                    }
-                };
-                
-                const network = new vis.Network(diagramEl, data, options);
                 
             } catch (error) {
                 console.error('DBML diagram error:', error);
                 diagramEl.className = 'error';
-                diagramEl.innerHTML = '<strong>Error rendering DBML diagram:</strong><br>' + 
+                diagramEl.innerHTML = '<div style="padding: 40px; text-align: center; color: #c33;"><strong>Error rendering DBML diagram:</strong><br>' + 
                     error.message + 
-                    '<br><br>You can view the DBML code in the "DBML Code" tab and copy it to <a href="https://dbdiagram.io" target="_blank">dbdiagram.io</a> for visualization.';
+                    '<br><br>You can view the DBML code in the "DBML Code" tab and copy it to <a href="https://dbdiagram.io" target="_blank">dbdiagram.io</a> for visualization.</div>';
             }
         }
         
@@ -524,10 +464,18 @@
                     document.getElementById('dbml-code').classList.add('active');
                     document.getElementById('dbml-diagram').style.display = 'none';
                     copyButton.classList.add('active');
+                    // Pause rendering when code tab is active
+                    if (dbmlViewer && dbmlViewer.animationFrame) {
+                        cancelAnimationFrame(dbmlViewer.animationFrame);
+                    }
                 } else {
                     document.getElementById('dbml-code').classList.remove('active');
                     document.getElementById('dbml-diagram').style.display = 'block';
                     copyButton.classList.remove('active');
+                    // Resume rendering when diagram tab is active
+                    if (dbmlViewer) {
+                        dbmlViewer.render();
+                    }
                 }
             });
         });
@@ -574,10 +522,45 @@
             }
         });
         
-        // Wait for libraries to load
-        window.addEventListener('load', () => {
-            setTimeout(initDbmlDiagram, 500);
-        });
+        // Initialize diagram when DOM is ready
+        function initializeWhenReady() {
+            console.log('initializeWhenReady called');
+            console.log('window.DbmlViewer:', typeof window.DbmlViewer);
+            console.log('DbmlViewer:', typeof DbmlViewer);
+            
+            // Check if DbmlViewer is available
+            if (typeof window.DbmlViewer !== 'undefined' || typeof DbmlViewer !== 'undefined') {
+                console.log('DbmlViewer found, initializing...');
+                initDbmlDiagram();
+            } else {
+                console.log('DbmlViewer not found, retrying...');
+                // Wait a bit more if not ready yet, but limit retries
+                const retryCount = window.dbmlInitRetryCount || 0;
+                if (retryCount < 50) { // Max 5 seconds
+                    window.dbmlInitRetryCount = retryCount + 1;
+                    setTimeout(initializeWhenReady, 100);
+                } else {
+                    console.error('DbmlViewer failed to load after multiple retries');
+                    const diagramEl = document.getElementById('dbml-diagram');
+                    if (diagramEl) {
+                        diagramEl.className = 'error';
+                        diagramEl.innerHTML = '<div style="padding: 40px; text-align: center; color: #c33;"><strong>Error:</strong> DbmlViewer library failed to load.<br>Please check the browser console for details.</div>';
+                    }
+                }
+            }
+        }
+        
+        // Initialize immediately if DOM is ready, otherwise wait
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => {
+                console.log('DOMContentLoaded fired');
+                initializeWhenReady();
+            });
+        } else {
+            // DOM already loaded
+            console.log('DOM already loaded, initializing immediately');
+            initializeWhenReady();
+        }
         
         // Theme management
         const savedTheme = localStorage.getItem('dbdocgen-theme') || 'light';
