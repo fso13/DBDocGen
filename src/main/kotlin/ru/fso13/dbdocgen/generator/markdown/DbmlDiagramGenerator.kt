@@ -25,6 +25,7 @@ object DbmlDiagramGenerator {
         }
         
         val builder = StringBuilder()
+        val generatedTables = mutableSetOf<Pair<String, String>>() // Track generated tables (schema, table)
         
         // Generate all enum types from all schemas first
         metadata.schemas.forEach { s ->
@@ -43,12 +44,13 @@ object DbmlDiagramGenerator {
         // Generate tables
         tables.forEach { table ->
             generateTable(builder, table, schema, metadata)
+            generatedTables.add(Pair(schema.name, table.name))
             builder.append("\n")
         }
         
-        // Generate relationships (foreign keys)
+        // Generate relationships (foreign keys) - this may add missing tables
         tables.forEach { table ->
-            generateRelationships(builder, table, schema, metadata, options)
+            generateRelationships(builder, table, schema, metadata, options, generatedTables)
         }
         
         return builder.toString().trim()
@@ -94,12 +96,23 @@ object DbmlDiagramGenerator {
                 }
         }
         
+        val generatedTables = mutableSetOf<Pair<String, String>>() // Track generated tables (schema, table)
+        
+        // Mark all generated tables
+        schemas.forEach { schema ->
+            schema.tables
+                .filter { options.includeTables.isEmpty() || options.includeTables.contains(it.name) }
+                .forEach { table ->
+                    generatedTables.add(Pair(schema.name, table.name))
+                }
+        }
+        
         // Generate relationships from all schemas
         schemas.forEach { schema ->
             schema.tables
                 .filter { options.includeTables.isEmpty() || options.includeTables.contains(it.name) }
                 .forEach { table ->
-                    generateRelationships(builder, table, schema, metadata, options)
+                    generateRelationships(builder, table, schema, metadata, options, generatedTables)
                 }
         }
         
@@ -116,6 +129,7 @@ object DbmlDiagramGenerator {
         options: GenerationOptions
     ): String {
         val builder = StringBuilder()
+        val generatedTables = mutableSetOf<Pair<String, String>>() // Track generated tables (schema, table)
         
         // Generate all enum types from all schemas first
         metadata.schemas.forEach { s ->
@@ -127,6 +141,7 @@ object DbmlDiagramGenerator {
         
         // Add the table itself
         generateTable(builder, table, schema, metadata)
+        generatedTables.add(Pair(schema.name, table.name))
         builder.append("\n")
         
         // Find and add related tables (tables referenced by foreign keys, and tables that reference this table)
@@ -159,15 +174,16 @@ object DbmlDiagramGenerator {
         // Add related tables
         relatedTables.forEach { (s, t) ->
             generateTable(builder, t, s, metadata)
+            generatedTables.add(Pair(s.name, t.name))
             builder.append("\n")
         }
         
         // Generate relationships
-        generateRelationships(builder, table, schema, metadata, options)
+        generateRelationships(builder, table, schema, metadata, options, generatedTables)
         
         // Generate relationships from related tables
         relatedTables.forEach { (s, t) ->
-            generateRelationships(builder, t, s, metadata, options)
+            generateRelationships(builder, t, s, metadata, options, generatedTables)
         }
         
         return builder.toString().trim()
@@ -270,12 +286,81 @@ object DbmlDiagramGenerator {
         builder.append("}")
     }
     
+    /**
+     * Generate minimal table definition with only columns required for foreign key relationship
+     * If table exists in metadata, generate it fully; otherwise generate minimal version
+     */
+    private fun generateMinimalTable(
+        builder: StringBuilder,
+        fk: Constraint.ForeignKey,
+        metadata: DatabaseMetadata,
+        generatedTables: MutableSet<Pair<String, String>>
+    ) {
+        val refTableKey = Pair(fk.referencedSchema, fk.referencedTable)
+        
+        // Skip if already generated
+        if (generatedTables.contains(refTableKey)) {
+            return
+        }
+        
+        // Try to find the table in metadata
+        val refSchema = metadata.schemas.find { it.name == fk.referencedSchema }
+        val refTable = refSchema?.tables?.find { it.name == fk.referencedTable }
+        
+        // If table exists in metadata, generate it fully
+        if (refTable != null && refSchema != null) {
+            generateTable(builder, refTable, refSchema, metadata)
+            builder.append("\n")
+            generatedTables.add(refTableKey)
+            return
+        }
+        
+        // Otherwise, generate minimal table with only required columns
+        val tableName = if (fk.referencedSchema == "public") {
+            "\"${escapeDbml(fk.referencedTable)}\""
+        } else {
+            "\"${escapeDbml(fk.referencedSchema)}.${escapeDbml(fk.referencedTable)}\""
+        }
+        
+        builder.append("Table ${tableName} {\n")
+        builder.append("    Note: 'Referenced table (minimal definition for foreign key relationship)'\n")
+        
+        // Generate only the columns that are referenced in the foreign key
+        fk.referencedColumns.forEachIndexed { index, columnName ->
+            // Default to bigint if column info is not available (most common for PK/FK)
+            val columnType = "bigint"
+            
+            // Assume first column is primary key (common pattern)
+            val isPk = index == 0
+            
+            builder.append("    \"${escapeDbml(columnName)}\" $columnType")
+            
+            val constraints = mutableListOf<String>()
+            if (isPk) {
+                constraints.add("pk")
+            }
+            constraints.add("not null")
+            
+            if (constraints.isNotEmpty()) {
+                builder.append(" [${constraints.joinToString(", ")}]")
+            }
+            
+            builder.append("\n")
+        }
+        
+        builder.append("}\n\n")
+        
+        // Mark as generated
+        generatedTables.add(refTableKey)
+    }
+    
     private fun generateRelationships(
         builder: StringBuilder,
         table: Table,
         schema: Schema,
         metadata: DatabaseMetadata,
-        options: GenerationOptions
+        options: GenerationOptions,
+        generatedTables: MutableSet<Pair<String, String>>
     ) {
         val fkConstraints = table.constraints
             .filterIsInstance<Constraint.ForeignKey>()
@@ -285,9 +370,19 @@ object DbmlDiagramGenerator {
             val refSchema = metadata.schemas.find { it.name == fk.referencedSchema }
             val refTable = refSchema?.tables?.find { it.name == fk.referencedTable }
             
-            if (refTable != null && 
-                (options.includeTables.isEmpty() || 
-                 (options.includeTables.contains(table.name) && options.includeTables.contains(refTable.name)))) {
+            // Check if table should be included based on options
+            val shouldInclude = options.includeTables.isEmpty() || 
+                               (options.includeTables.contains(table.name) && 
+                                (refTable == null || options.includeTables.contains(refTable.name)))
+            
+            if (shouldInclude) {
+                val refTableKey = Pair(fk.referencedSchema, fk.referencedTable)
+                
+                // If referenced table doesn't exist or hasn't been generated, create minimal table
+                if (refTable == null || !generatedTables.contains(refTableKey)) {
+                    // Generate minimal table with only required columns for the foreign key
+                    generateMinimalTable(builder, fk, metadata, generatedTables)
+                }
                 
                 // Table names with schema
                 val fromTableName = if (schema.name == "public") {

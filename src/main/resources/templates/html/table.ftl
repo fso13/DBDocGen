@@ -480,7 +480,7 @@
                                 <td>${fk.columns?join(", ")}</td>
                                 <td>
                                     <#if fk.referencedSchema == schema.name>
-                                        <a href="${fk.referencedTable}.html" style="color: #667eea; text-decoration: none; font-weight: 500;">
+                                        <a href="./${fk.referencedTable}.html" style="color: #667eea; text-decoration: none; font-weight: 500;">
                                             ${fk.referencedTable}
                                         </a>
                                     <#else>
