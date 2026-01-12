@@ -55,19 +55,27 @@
         .diagram-container {
             flex: 1;
             overflow: auto;
-            background: #f5f5f5;
+            background: #1a1a1a;
             position: relative;
+        }
+        
+        body.dark-theme .diagram-container {
+            background: #1a1a1a;
         }
         
         #dbml-diagram {
             width: 100%;
             height: calc(100vh - 200px);
             min-height: 600px;
-            background: #f5f5f5;
+            background: #1a1a1a;
             border-radius: 8px;
             box-shadow: 0 2px 8px rgba(0,0,0,0.1);
             position: relative;
             overflow: hidden;
+        }
+        
+        body.dark-theme #dbml-diagram {
+            background: #1a1a1a;
         }
         
         #dbml-diagram canvas {
@@ -426,8 +434,8 @@ console.log('DbmlViewer script block finished');
                 // Use window.DbmlViewer if DbmlViewer is not directly available
                 const ViewerClass = typeof DbmlViewer !== 'undefined' ? DbmlViewer : window.DbmlViewer;
                 
-                // Remove loading text
-                diagramEl.innerHTML = '<div class="dbml-controls"><button class="dbml-control-button" id="reset-view-btn" title="Reset view">Reset View</button></div>';
+                // Remove loading class and text - viewer will handle it
+                diagramEl.classList.remove('loading');
                 
                 // Initialize viewer
                 dbmlViewer = new ViewerClass('dbml-diagram', dbmlContent);
