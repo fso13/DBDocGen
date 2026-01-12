@@ -24,7 +24,8 @@ data class Schema(
     val tables: List<Table> = emptyList(),
     val views: List<View> = emptyList(),
     val functions: List<Function> = emptyList(),
-    val sequences: List<Sequence> = emptyList()
+    val sequences: List<Sequence> = emptyList(),
+    val enums: List<EnumType> = emptyList()
 )
 
 /**
@@ -335,3 +336,13 @@ data class Extension(
     val schema: String? = null
 )
 
+/**
+ * Database enum type
+ */
+data class EnumType(
+    val name: String,
+    val schema: String,
+    val owner: String? = null,
+    val values: List<String>,
+    val comment: String? = null
+)

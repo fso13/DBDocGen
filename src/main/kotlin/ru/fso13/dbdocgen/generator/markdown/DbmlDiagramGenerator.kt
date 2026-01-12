@@ -26,6 +26,14 @@ object DbmlDiagramGenerator {
         
         val builder = StringBuilder()
         
+        // Generate all enum types from all schemas first
+        metadata.schemas.forEach { s ->
+            s.enums.forEach { enumType ->
+                generateEnum(builder, enumType, s)
+                builder.append("\n")
+            }
+        }
+        
         // Add schema comment if exists
         if (!schema.comment.isNullOrBlank()) {
             builder.append("// Schema: ${schema.name}\n")
@@ -34,7 +42,7 @@ object DbmlDiagramGenerator {
         
         // Generate tables
         tables.forEach { table ->
-            generateTable(builder, table, schema)
+            generateTable(builder, table, schema, metadata)
             builder.append("\n")
         }
         
@@ -63,6 +71,14 @@ object DbmlDiagramGenerator {
         
         val builder = StringBuilder()
         
+        // Generate all enum types from all schemas first
+        schemas.forEach { schema ->
+            schema.enums.forEach { enumType ->
+                generateEnum(builder, enumType, schema)
+                builder.append("\n")
+            }
+        }
+        
         // Generate tables from all schemas
         schemas.forEach { schema ->
             if (!schema.comment.isNullOrBlank()) {
@@ -73,7 +89,7 @@ object DbmlDiagramGenerator {
             schema.tables
                 .filter { options.includeTables.isEmpty() || options.includeTables.contains(it.name) }
                 .forEach { table ->
-                    generateTable(builder, table, schema)
+                    generateTable(builder, table, schema, metadata)
                     builder.append("\n")
                 }
         }
@@ -101,8 +117,16 @@ object DbmlDiagramGenerator {
     ): String {
         val builder = StringBuilder()
         
+        // Generate all enum types from all schemas first
+        metadata.schemas.forEach { s ->
+            s.enums.forEach { enumType ->
+                generateEnum(builder, enumType, s)
+                builder.append("\n")
+            }
+        }
+        
         // Add the table itself
-        generateTable(builder, table, schema)
+        generateTable(builder, table, schema, metadata)
         builder.append("\n")
         
         // Find and add related tables (tables referenced by foreign keys, and tables that reference this table)
@@ -134,7 +158,7 @@ object DbmlDiagramGenerator {
         
         // Add related tables
         relatedTables.forEach { (s, t) ->
-            generateTable(builder, t, s)
+            generateTable(builder, t, s, metadata)
             builder.append("\n")
         }
         
@@ -149,10 +173,34 @@ object DbmlDiagramGenerator {
         return builder.toString().trim()
     }
     
+    private fun generateEnum(
+        builder: StringBuilder,
+        enumType: EnumType,
+        schema: Schema
+    ) {
+        // Enum name with schema if not public
+        val enumName = if (schema.name == "public") {
+            enumType.name
+        } else {
+            "${schema.name}.${enumType.name}"
+        }
+        
+        builder.append("enum ${enumName} {\n")
+        
+        // Add enum values (each value in quotes)
+        enumType.values.forEach { value ->
+            val escapedValue = escapeDbml(value)
+            builder.append("    \"${escapedValue}\"\n")
+        }
+        
+        builder.append("}\n")
+    }
+    
     private fun generateTable(
         builder: StringBuilder,
         table: Table,
-        schema: Schema
+        schema: Schema,
+        metadata: DatabaseMetadata
     ) {
         // Table name with schema if not public
         val tableName = if (schema.name == "public") {
@@ -188,7 +236,7 @@ object DbmlDiagramGenerator {
             val isUnique = uniqueColumns.contains(column.name)
             
             // DBML column syntax: column_name type [pk, not null, unique, default: value, note: 'comment']
-            builder.append("    \"${escapeDbml(column.name)}\" ${formatColumnType(column)}")
+            builder.append("    \"${escapeDbml(column.name)}\" ${formatColumnType(column, schema, metadata)}")
             
             // Collect all constraints into a single block
             val constraints = mutableListOf<String>()
@@ -312,7 +360,36 @@ object DbmlDiagramGenerator {
         }
     }
     
-    private fun formatColumnType(column: Column): String {
+    private fun formatColumnType(column: Column, schema: Schema, metadata: DatabaseMetadata): String {
+        // Check if this is an enum type by checking if it matches any enum in all schemas
+        // First check if dataType contains schema prefix (format: schema.enum_name)
+        val parts = column.dataType.split('.')
+        if (parts.size == 2) {
+            // This is likely an enum from another schema (e.g., jgproj.e_template_type)
+            val enumSchema = metadata.schemas.find { it.name == parts[0] }
+            val enumType = enumSchema?.enums?.find { it.name == parts[1] }
+            if (enumType != null) {
+                // Return just the enum name (without schema prefix)
+                // as DBML typically uses enum names without schema prefix in column definitions
+                return enumType.name
+            }
+        }
+        
+        // If no schema prefix or not found, check in current schema first
+        var enumType = schema.enums.find { it.name == column.dataType }
+        if (enumType != null) {
+            // Return just the enum name (without schema prefix)
+            return enumType.name
+        }
+        
+        // If not found in current schema, search in all schemas
+        for (s in metadata.schemas) {
+            enumType = s.enums.find { it.name == column.dataType }
+            if (enumType != null) {
+                return enumType.name
+            }
+        }
+        
         return formatColumnTypeRecursive(column.dataType, column, 0)
     }
     

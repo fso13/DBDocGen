@@ -40,6 +40,10 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
             val indexFile = File(outputPath, "index.html")
             generateIndexPage(metadata, indexFile, options)
             
+            // Generate ER and DBML diagram pages for entire database
+            generateErDiagramPageForDatabase(metadata, outputPath, options)
+            generateDbmlDiagramPageForDatabase(metadata, outputPath, options)
+            
             // Generate schema pages
             metadata.schemas
                 .filter { options.includeSchemas.isEmpty() || options.includeSchemas.contains(it.name) }
@@ -330,6 +334,51 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         val dataModel = mapOf(
             "table" to table,
             "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "dbmlContent" to dbmlContent
+        )
+        
+        FileWriter(dbmlDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateErDiagramPageForDatabase(
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val erDiagramFile = File(outputPath, "er-diagram.html")
+        val template = templateConfig.getTemplate("er-diagram.ftl")
+        val mermaidDiagramRaw = MermaidDiagramGenerator.generateErDiagramForDatabase(metadata, options)
+        // Extract Mermaid code from markdown format (remove ```mermaid and ```)
+        val mermaidDiagram = mermaidDiagramRaw
+            .replace("```mermaid", "")
+            .replace("```", "")
+            .trim()
+        
+        val dataModel = mapOf(
+            "database" to metadata,
+            "options" to options,
+            "mermaidDiagram" to mermaidDiagram
+        )
+        
+        FileWriter(erDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateDbmlDiagramPageForDatabase(
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val dbmlDiagramFile = File(outputPath, "dbml-diagram.html")
+        val template = templateConfig.getTemplate("dbml-diagram.ftl")
+        val dbmlContent = DbmlDiagramGenerator.generateDbmlForDatabase(metadata, options)
+        
+        val dataModel = mapOf(
             "database" to metadata,
             "options" to options,
             "dbmlContent" to dbmlContent

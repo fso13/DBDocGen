@@ -27,6 +27,7 @@ class DatabaseMetadataAnalyzer(private val connection: DatabaseConnection) {
     private val functionAnalyzer = FunctionAnalyzer(connection)
     private val triggerAnalyzer = TriggerAnalyzer(connection)
     private val sequenceAnalyzer = SequenceAnalyzer(connection)
+    private val enumAnalyzer = EnumAnalyzer(connection)
     private val roleAnalyzer = RoleAnalyzer(connection)
     private val cache = MetadataCache.getInstance()
     
@@ -214,6 +215,17 @@ class DatabaseMetadataAnalyzer(private val connection: DatabaseConnection) {
             }
             callback?.onSequencesAnalyzed(schema.name, sequences)
             
+            // Step 6: Analyze enum types - sequential
+            progressIndicator?.text2 = "Analyzing enum types in schema ${schema.name}..."
+            val enums = try {
+                enumAnalyzer.analyzeEnums(schema.name)
+            } catch (e: ProcessCanceledException) {
+                throw e
+            } catch (e: Exception) {
+                DBDocGenLogger.warn("Failed to analyze enum types in schema ${schema.name}, continuing", e)
+                emptyList()
+            }
+            
             // Update progress
             val completed = completedSchemas.incrementAndGet()
             progressIndicator?.fraction = 0.1 + (0.8 * completed / totalSchemas)
@@ -222,7 +234,8 @@ class DatabaseMetadataAnalyzer(private val connection: DatabaseConnection) {
                     tables = tablesWithDetails,
                     views = views,
                     functions = functions,
-                    sequences = sequences
+                    sequences = sequences,
+                    enums = enums
                 )
         } catch (e: ProcessCanceledException) {
             throw e

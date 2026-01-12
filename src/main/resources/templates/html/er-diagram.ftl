@@ -212,7 +212,7 @@
                     ER Diagram
                 </#if>
             <#else>
-                <a href="../index.html">Home</a> / ER Diagram
+                <a href="index.html">Home</a> / ER Diagram
             </#if>
         </div>
         

@@ -79,6 +79,12 @@
             display: flex;
             background: #f8f9fa;
             border-bottom: 1px solid #ddd;
+            align-items: center;
+            justify-content: space-between;
+        }
+        
+        .dbml-tabs-left {
+            display: flex;
         }
         
         .dbml-tab {
@@ -95,6 +101,44 @@
             color: #667eea;
             border-bottom-color: #667eea;
             background: white;
+        }
+        
+        .copy-button {
+            margin-right: 10px;
+            padding: 8px 16px;
+            background: #667eea;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 13px;
+            font-weight: 500;
+            transition: all 0.3s;
+            display: none;
+        }
+        
+        .copy-button:hover {
+            background: #5568d3;
+        }
+        
+        .copy-button.active {
+            display: block;
+        }
+        
+        .copy-button.copied {
+            background: #28a745;
+        }
+        
+        body.dark-theme .copy-button {
+            background: #667eea;
+        }
+        
+        body.dark-theme .copy-button:hover {
+            background: #5568d3;
+        }
+        
+        body.dark-theme .copy-button.copied {
+            background: #28a745;
         }
         
         .dbml-content {
@@ -240,7 +284,7 @@
                     DBML Diagram
                 </#if>
             <#else>
-                <a href="../index.html">Home</a> / DBML Diagram
+                <a href="index.html">Home</a> / DBML Diagram
             </#if>
         </div>
         
@@ -251,8 +295,11 @@
         <div class="diagram-container" id="diagram-container">
             <div class="dbml-viewer">
                 <div class="dbml-tabs">
-                    <button class="dbml-tab active" data-tab="diagram">Diagram</button>
-                    <button class="dbml-tab" data-tab="code">DBML Code</button>
+                    <div class="dbml-tabs-left">
+                        <button class="dbml-tab active" data-tab="diagram">Diagram</button>
+                        <button class="dbml-tab" data-tab="code">DBML Code</button>
+                    </div>
+                    <button class="copy-button" id="copy-button" title="Copy DBML code to clipboard">Copy</button>
                 </div>
                 <div class="dbml-content">
                     <div id="dbml-diagram" class="loading">Loading diagram</div>
@@ -465,6 +512,7 @@
         }
         
         // Tab switching
+        const copyButton = document.getElementById('copy-button');
         document.querySelectorAll('.dbml-tab').forEach(tab => {
             tab.addEventListener('click', () => {
                 const tabName = tab.dataset.tab;
@@ -475,11 +523,55 @@
                 if (tabName === 'code') {
                     document.getElementById('dbml-code').classList.add('active');
                     document.getElementById('dbml-diagram').style.display = 'none';
+                    copyButton.classList.add('active');
                 } else {
                     document.getElementById('dbml-code').classList.remove('active');
                     document.getElementById('dbml-diagram').style.display = 'block';
+                    copyButton.classList.remove('active');
                 }
             });
+        });
+        
+        // Copy to clipboard functionality
+        copyButton.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(dbmlContent);
+                
+                // Visual feedback
+                const originalText = copyButton.textContent;
+                copyButton.textContent = 'Copied!';
+                copyButton.classList.add('copied');
+                
+                // Reset after 2 seconds
+                setTimeout(() => {
+                    copyButton.textContent = originalText;
+                    copyButton.classList.remove('copied');
+                }, 2000);
+            } catch (err) {
+                // Fallback for older browsers
+                const textArea = document.createElement('textarea');
+                textArea.value = dbmlContent;
+                textArea.style.position = 'fixed';
+                textArea.style.left = '-999999px';
+                document.body.appendChild(textArea);
+                textArea.select();
+                
+                try {
+                    document.execCommand('copy');
+                    const originalText = copyButton.textContent;
+                    copyButton.textContent = 'Copied!';
+                    copyButton.classList.add('copied');
+                    setTimeout(() => {
+                        copyButton.textContent = originalText;
+                        copyButton.classList.remove('copied');
+                    }, 2000);
+                } catch (fallbackErr) {
+                    console.error('Failed to copy:', fallbackErr);
+                    alert('Failed to copy to clipboard. Please select and copy manually.');
+                } finally {
+                    document.body.removeChild(textArea);
+                }
+            }
         });
         
         // Wait for libraries to load
