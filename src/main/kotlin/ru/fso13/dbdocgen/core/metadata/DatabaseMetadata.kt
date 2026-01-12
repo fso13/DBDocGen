@@ -185,7 +185,8 @@ data class View(
     val definition: String,
     val isMaterialized: Boolean = false,
     val comment: String? = null,
-    val dependencies: List<ViewDependency> = emptyList()
+    val dependencies: List<ViewDependency> = emptyList(),
+    val columns: List<Column> = emptyList()
 ) {
     // Helper property for FreeMarker templates
     val materialized: Boolean get() = isMaterialized

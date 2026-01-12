@@ -20,55 +20,54 @@ class RoleAnalyzer(private val connection: DatabaseConnection) {
         DBDocGenLogger.debug("Analyzing roles...")
         
         return try {
-            val conn = connection.getConnection()
-            val roles = mutableListOf<Role>()
-            
-            val query = """
-                SELECT
-                    r.rolname as role_name,
-                    r.rolsuper as is_superuser,
-                    r.rolcreatedb as can_create_db,
-                    r.rolcreaterole as can_create_role,
-                    r.rolcanlogin as can_login
-                FROM pg_roles r
-                WHERE r.rolname NOT LIKE 'pg_%'
-                ORDER BY r.rolname
-            """.trimIndent()
-            
-            val stmt = conn.prepareStatement(query)
-            val rs = stmt.executeQuery()
-            
-            while (rs.next()) {
-                val roleName = rs.getString("role_name")
-                val isSuperuser = rs.getBoolean("is_superuser")
-                val canCreateDb = rs.getBoolean("can_create_db")
-                val canCreateRole = rs.getBoolean("can_create_role")
-                val canLogin = rs.getBoolean("can_login")
+            connection.getConnection().use { conn ->
+                val roles = mutableListOf<Role>()
                 
-                // Get role memberships
-                val memberOf = getRoleMemberships(conn, roleName)
+                val query = """
+                    SELECT
+                        r.rolname as role_name,
+                        r.rolsuper as is_superuser,
+                        r.rolcreatedb as can_create_db,
+                        r.rolcreaterole as can_create_role,
+                        r.rolcanlogin as can_login
+                    FROM pg_roles r
+                    WHERE r.rolname NOT LIKE 'pg_%'
+                    ORDER BY r.rolname
+                """.trimIndent()
                 
-                // Get privileges (simplified - can be expanded)
-                val privileges = getRolePrivileges(conn, roleName)
+                conn.prepareStatement(query).use { stmt ->
+                    stmt.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            val roleName = rs.getString("role_name")
+                            val isSuperuser = rs.getBoolean("is_superuser")
+                            val canCreateDb = rs.getBoolean("can_create_db")
+                            val canCreateRole = rs.getBoolean("can_create_role")
+                            val canLogin = rs.getBoolean("can_login")
+                            
+                            // Get role memberships
+                            val memberOf = getRoleMemberships(conn, roleName)
+                            
+                            // Get privileges (simplified - can be expanded)
+                            val privileges = getRolePrivileges(conn, roleName)
+                            
+                            roles.add(
+                                Role(
+                                    name = roleName,
+                                    isSuperuser = isSuperuser,
+                                    canCreateDb = canCreateDb,
+                                    canCreateRole = canCreateRole,
+                                    canLogin = canLogin,
+                                    memberOf = memberOf,
+                                    privileges = privileges
+                                )
+                            )
+                        }
+                    }
+                }
                 
-                roles.add(
-                    Role(
-                        name = roleName,
-                        isSuperuser = isSuperuser,
-                        canCreateDb = canCreateDb,
-                        canCreateRole = canCreateRole,
-                        canLogin = canLogin,
-                        memberOf = memberOf,
-                        privileges = privileges
-                    )
-                )
+                DBDocGenLogger.info("Found ${roles.size} roles")
+                roles
             }
-            
-            rs.close()
-            stmt.close()
-            
-            DBDocGenLogger.info("Found ${roles.size} roles")
-            roles
         } catch (e: Exception) {
             val errorMsg = "Failed to analyze roles: ${e.message}"
             DBDocGenLogger.error(errorMsg, e)

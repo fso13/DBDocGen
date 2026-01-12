@@ -19,80 +19,79 @@ class FunctionAnalyzer(private val connection: DatabaseConnection) {
         DBDocGenLogger.debug("Analyzing functions in schema: $schemaName")
         
         return try {
-            val conn = connection.getConnection()
-            val functions = mutableListOf<Function>()
-            
-            val query = """
-                SELECT
-                    p.proname as function_name,
-                    pg_get_function_identity_arguments(p.oid) as signature,
-                    pg_get_function_result(p.oid) as return_type,
-                    l.lanname as language,
-                    pg_get_functiondef(p.oid) as body,
-                    obj_description(p.oid, 'pg_proc') as comment,
-                    p.proisstrict as is_strict,
-                    CASE p.provolatile
-                        WHEN 'i' THEN false
-                        WHEN 's' THEN false
-                        WHEN 'v' THEN true
-                        ELSE true
-                    END as is_volatile,
-                    p.prosecdef as security_definer
-                FROM pg_proc p
-                JOIN pg_namespace n ON n.oid = p.pronamespace
-                JOIN pg_language l ON l.oid = p.prolang
-                WHERE n.nspname = ?
-                  AND p.prokind IN ('f', 'p', 'a', 'w')  -- function, procedure, aggregate, window
-                ORDER BY p.proname, p.oid
-            """.trimIndent()
-            
-            val stmt = conn.prepareStatement(query)
-            stmt.setString(1, schemaName)
-            val rs = stmt.executeQuery()
-            
-            while (rs.next()) {
-                val functionName = rs.getString("function_name")
-                val signature = rs.getString("signature")
-                val returnType = rs.getString("return_type")
-                val language = rs.getString("language")
-                val body = rs.getString("body")
-                val comment = rs.getString("comment")
-                val isStrict = rs.getBoolean("is_strict")
-                val isVolatile = rs.getBoolean("is_volatile")
-                val securityDefiner = rs.getBoolean("security_definer")
+            connection.getConnection().use { conn ->
+                val functions = mutableListOf<Function>()
                 
-                // Get function parameters
-                val parameters = getFunctionParameters(conn, schemaName, functionName, signature)
+                val query = """
+                    SELECT
+                        p.proname as function_name,
+                        pg_get_function_identity_arguments(p.oid) as signature,
+                        pg_get_function_result(p.oid) as return_type,
+                        l.lanname as language,
+                        pg_get_functiondef(p.oid) as body,
+                        obj_description(p.oid, 'pg_proc') as comment,
+                        p.proisstrict as is_strict,
+                        CASE p.provolatile
+                            WHEN 'i' THEN false
+                            WHEN 's' THEN false
+                            WHEN 'v' THEN true
+                            ELSE true
+                        END as is_volatile,
+                        p.prosecdef as security_definer
+                    FROM pg_proc p
+                    JOIN pg_namespace n ON n.oid = p.pronamespace
+                    JOIN pg_language l ON l.oid = p.prolang
+                    WHERE n.nspname = ?
+                      AND p.prokind IN ('f', 'p', 'a', 'w')  -- function, procedure, aggregate, window
+                    ORDER BY p.proname, p.oid
+                """.trimIndent()
                 
-                // Build full signature
-                val fullSignature = if (signature.isNotEmpty()) {
-                    "$functionName($signature)"
-                } else {
-                    functionName
+                conn.prepareStatement(query).use { stmt ->
+                    stmt.setString(1, schemaName)
+                    stmt.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            val functionName = rs.getString("function_name")
+                            val signature = rs.getString("signature")
+                            val returnType = rs.getString("return_type")
+                            val language = rs.getString("language")
+                            val body = rs.getString("body")
+                            val comment = rs.getString("comment")
+                            val isStrict = rs.getBoolean("is_strict")
+                            val isVolatile = rs.getBoolean("is_volatile")
+                            val securityDefiner = rs.getBoolean("security_definer")
+                            
+                            // Get function parameters
+                            val parameters = getFunctionParameters(conn, schemaName, functionName, signature)
+                            
+                            // Build full signature
+                            val fullSignature = if (signature.isNotEmpty()) {
+                                "$functionName($signature)"
+                            } else {
+                                functionName
+                            }
+                            
+                            functions.add(
+                                Function(
+                                    name = functionName,
+                                    schema = schemaName,
+                                    signature = fullSignature,
+                                    returnType = returnType,
+                                    language = language,
+                                    body = body,
+                                    parameters = parameters,
+                                    comment = comment,
+                                    isStrict = isStrict,
+                                    isVolatile = isVolatile,
+                                    securityDefiner = securityDefiner
+                                )
+                            )
+                        }
+                    }
                 }
                 
-                functions.add(
-                    Function(
-                        name = functionName,
-                        schema = schemaName,
-                        signature = fullSignature,
-                        returnType = returnType,
-                        language = language,
-                        body = body,
-                        parameters = parameters,
-                        comment = comment,
-                        isStrict = isStrict,
-                        isVolatile = isVolatile,
-                        securityDefiner = securityDefiner
-                    )
-                )
+                DBDocGenLogger.info("Found ${functions.size} functions in schema $schemaName")
+                functions
             }
-            
-            rs.close()
-            stmt.close()
-            
-            DBDocGenLogger.info("Found ${functions.size} functions in schema $schemaName")
-            functions
         } catch (e: Exception) {
             val errorMsg = "Failed to analyze functions in schema $schemaName: ${e.message}"
             DBDocGenLogger.error(errorMsg, e)

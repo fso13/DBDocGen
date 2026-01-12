@@ -1,8 +1,12 @@
 package ru.fso13.dbdocgen.ui.toolwindow
 
 import com.intellij.openapi.application.ApplicationManager
+import com.intellij.openapi.progress.PerformInBackgroundOption
+import com.intellij.openapi.progress.ProgressManager
+import com.intellij.openapi.progress.Task
 import com.intellij.openapi.project.Project
 import com.intellij.openapi.ui.Messages
+import ru.fso13.dbdocgen.core.analyzer.AnalysisProgressCallback
 import ru.fso13.dbdocgen.core.analyzer.DatabaseMetadataAnalyzer
 import ru.fso13.dbdocgen.generator.html.HtmlDocumentationGenerator
 import ru.fso13.dbdocgen.generator.markdown.MarkdownDocumentationGenerator
@@ -38,6 +42,9 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
     private var currentConnection: DatabaseConnection? = null
     private var currentConfig: ConnectionConfig? = null
     private var currentMetadata: ru.fso13.dbdocgen.core.metadata.DatabaseMetadata? = null
+    private var isProgrammaticChange = false // Flag to prevent recursive calls
+    private var isLoadingConnection = false // Flag to prevent concurrent loading
+    private var requestedProfileName: String? = null // Track which profile is being loaded
     
     private val connectionCombo = JComboBox<String>()
     private val refreshButton = JButton(I18n.get("toolwindow.refresh"))
@@ -53,6 +60,20 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
         setupTreeSelectionListener()
     }
     
+    /**
+     * Cleanup resources when panel is disposed
+     */
+    fun dispose() {
+        DBDocGenLogger.info("Disposing DBDocGenToolWindowPanel and closing all connections")
+        currentConnection?.let {
+            connectionManager.closeConnection(it.getConfig().id)
+        }
+        connectionManager.closeAllConnections()
+        currentConnection = null
+        currentConfig = null
+        currentMetadata = null
+    }
+    
     private fun createToolbar() {
         val toolbar = JToolBar()
         toolbar.isFloatable = false
@@ -60,9 +81,17 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
         // Connection combo box
         connectionCombo.addItem("-- Select Connection --")
         connectionCombo.addActionListener {
+            // Ignore events triggered by programmatic changes
+            if (isProgrammaticChange) {
+                return@addActionListener
+            }
+            
             val selected = connectionCombo.selectedItem as? String
             if (selected != null && selected != "-- Select Connection --") {
-                loadConnection(selected)
+                // Prevent concurrent loading
+                if (!isLoadingConnection) {
+                    loadConnection(selected)
+                }
             }
         }
         toolbar.add(connectionCombo)
@@ -169,14 +198,48 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
     }
     
     private fun loadSavedProfiles() {
-        val profiles = ConnectionProfileService.getInstance().getAllProfiles()
-        profiles.forEach { profile ->
-            connectionCombo.addItem(profile.name)
+        // Load profiles in background thread to avoid EDT blocking
+        if (ApplicationManager.getApplication().isDispatchThread) {
+            ApplicationManager.getApplication().executeOnPooledThread {
+                val profiles = ConnectionProfileService.getInstance().getAllProfiles()
+                // Update UI in EDT
+                SwingUtilities.invokeLater {
+                    // Temporarily disable action listener to prevent events when adding items
+                    isProgrammaticChange = true
+                    try {
+                        profiles.forEach { profile ->
+                            connectionCombo.addItem(profile.name)
+                        }
+                    } finally {
+                        isProgrammaticChange = false
+                    }
+                }
+            }
+        } else {
+            val profiles = ConnectionProfileService.getInstance().getAllProfiles()
+            SwingUtilities.invokeLater {
+                // Temporarily disable action listener to prevent events when adding items
+                isProgrammaticChange = true
+                try {
+                    profiles.forEach { profile ->
+                        connectionCombo.addItem(profile.name)
+                    }
+                } finally {
+                    isProgrammaticChange = false
+                }
+            }
         }
     }
     
     private fun connectToDatabase(config: ConnectionConfig) {
         try {
+            // Close existing connection if any
+            currentConnection?.let {
+                DBDocGenLogger.info("Closing existing connection before creating new one")
+                connectionManager.closeConnection(it.getConfig().id)
+            }
+            currentConnection = null
+            
             // Test connection first
             connectionManager.testConnection(config)
             
@@ -196,7 +259,13 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
             if (!found) {
                 connectionCombo.addItem(config.name)
             }
-            connectionCombo.selectedItem = config.name
+            // Set selection programmatically without triggering action event
+            isProgrammaticChange = true
+            try {
+                connectionCombo.selectedItem = config.name
+            } finally {
+                isProgrammaticChange = false
+            }
             
             // Enable buttons
             refreshButton.isEnabled = true
@@ -264,22 +333,69 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
     }
     
     private fun loadConnection(profileName: String) {
-        val profileService = ConnectionProfileService.getInstance()
-        val profiles = profileService.getAllProfiles()
-        var config = profiles.find { it.name == profileName }
-        
-        // If profile found but password is null, try to load it
-        if (config != null && config.password == null && config.savePassword) {
-            config = profileService.loadProfile(config.id)
+        // Prevent concurrent loading of the same or different profile
+        if (isLoadingConnection) {
+            DBDocGenLogger.debug("Connection loading already in progress, ignoring request for: $profileName")
+            return
         }
         
-        if (config != null) {
-            connectToDatabase(config)
-        } else {
-            Messages.showErrorDialog(
-                "Connection profile not found: $profileName",
-                "Error"
-            )
+        // Check if we're already connected to this profile
+        if (currentConfig?.name == profileName && currentConnection != null) {
+            DBDocGenLogger.debug("Already connected to profile: $profileName")
+            return
+        }
+        
+        isLoadingConnection = true
+        requestedProfileName = profileName
+        
+        // Load profile in background thread to avoid EDT blocking
+        ApplicationManager.getApplication().executeOnPooledThread {
+            try {
+                val profileService = ConnectionProfileService.getInstance()
+                val profiles = profileService.getAllProfiles()
+                var config = profiles.find { it.name == profileName }
+                
+                // If profile found but password is null, try to load it
+                if (config != null && config.password == null && config.savePassword) {
+                    config = profileService.loadProfile(config.id)
+                }
+                
+                // Update UI in EDT
+                SwingUtilities.invokeLater {
+                    try {
+                        // Check if user has switched to a different profile while we were loading
+                        if (requestedProfileName != profileName) {
+                            DBDocGenLogger.debug("Profile changed during loading, ignoring result for: $profileName")
+                            return@invokeLater
+                        }
+                        
+                        if (config != null) {
+                            connectToDatabase(config)
+                        } else {
+                            Messages.showErrorDialog(
+                                "Connection profile not found: $profileName",
+                                "Error"
+                            )
+                        }
+                    } finally {
+                        isLoadingConnection = false
+                        requestedProfileName = null
+                    }
+                }
+            } catch (e: Exception) {
+                DBDocGenLogger.error("Failed to load connection profile: $profileName", e)
+                SwingUtilities.invokeLater {
+                    // Only show error if this is still the requested profile
+                    if (requestedProfileName == profileName) {
+                        Messages.showErrorDialog(
+                            "Failed to load connection profile: ${e.message}",
+                            "Error"
+                        )
+                    }
+                    isLoadingConnection = false
+                    requestedProfileName = null
+                }
+            }
         }
     }
     
@@ -287,29 +403,114 @@ class DBDocGenToolWindowPanel(private val project: Project) : JPanel(BorderLayou
         val connection = currentConnection ?: return
         val config = currentConfig ?: return
         
-        // Run in background thread
-        Thread {
-            try {
-                DBDocGenLogger.info("Loading database metadata...")
-                val analyzer = DatabaseMetadataAnalyzer(connection)
-                val metadata = analyzer.analyzeDatabase(config.schemaFilter)
-                
-                // Update UI in EDT
-                SwingUtilities.invokeLater {
-                    currentMetadata = metadata
-                    treePanel.updateTree(metadata)
-                    DBDocGenLogger.info("Database metadata loaded successfully")
-                }
-            } catch (e: Exception) {
-                DBDocGenLogger.error("Failed to load database metadata", e)
-                SwingUtilities.invokeLater {
-                    Messages.showErrorDialog(
-                        "Failed to load database metadata: ${e.message}",
-                        "Error"
+        // Use IntelliJ Platform ProgressManager for background task with progress bar
+        ProgressManager.getInstance().run(object : Task.Backgroundable(
+            project,
+            "Loading Database Metadata",
+            true, // can be cancelled
+            PerformInBackgroundOption.ALWAYS_BACKGROUND // run in background
+        ) {
+            private var analyzer: DatabaseMetadataAnalyzer? = null
+            
+            override fun run(indicator: com.intellij.openapi.progress.ProgressIndicator) {
+                try {
+                    DBDocGenLogger.info("Loading database metadata...")
+                    indicator.isIndeterminate = false
+                    indicator.fraction = 0.0
+                    
+                    analyzer = DatabaseMetadataAnalyzer(connection)
+                    
+                    // Create callback for incremental UI updates
+                    val callback = object : AnalysisProgressCallback {
+                        override fun onDatabaseInfo(databaseName: String, serverVersion: String?) {
+                            SwingUtilities.invokeLater {
+                                treePanel.initializeTree(databaseName)
+                            }
+                        }
+                        
+                        override fun onSchemasAnalyzed(schemas: List<ru.fso13.dbdocgen.core.metadata.Schema>) {
+                            SwingUtilities.invokeLater {
+                                schemas.forEach { schema ->
+                                    treePanel.addSchema(schema)
+                                }
+                            }
+                        }
+                        
+                        override fun onTablesAnalyzed(schemaName: String, tables: List<ru.fso13.dbdocgen.core.metadata.Table>) {
+                            SwingUtilities.invokeLater {
+                                treePanel.addTables(schemaName, tables)
+                            }
+                        }
+                        
+                        override fun onTableDetailsAnalyzed(schemaName: String, table: ru.fso13.dbdocgen.core.metadata.Table) {
+                            SwingUtilities.invokeLater {
+                                treePanel.updateTable(schemaName, table)
+                            }
+                        }
+                        
+                        override fun onViewsAnalyzed(schemaName: String, views: List<ru.fso13.dbdocgen.core.metadata.View>) {
+                            SwingUtilities.invokeLater {
+                                treePanel.addViews(schemaName, views)
+                            }
+                        }
+                        
+                        override fun onFunctionsAnalyzed(schemaName: String, functions: List<ru.fso13.dbdocgen.core.metadata.Function>) {
+                            SwingUtilities.invokeLater {
+                                treePanel.addFunctions(schemaName, functions)
+                            }
+                        }
+                        
+                        override fun onSequencesAnalyzed(schemaName: String, sequences: List<ru.fso13.dbdocgen.core.metadata.Sequence>) {
+                            SwingUtilities.invokeLater {
+                                treePanel.addSequences(schemaName, sequences)
+                            }
+                        }
+                        
+                        override fun onRolesAnalyzed(roles: List<ru.fso13.dbdocgen.core.metadata.Role>) {
+                            // Roles are database-level, not shown in tree
+                        }
+                        
+                        override fun onAnalysisCompleted(metadata: ru.fso13.dbdocgen.core.metadata.DatabaseMetadata) {
+                            SwingUtilities.invokeLater {
+                                currentMetadata = metadata
+                                DBDocGenLogger.info("Database metadata loaded successfully")
+                            }
+                        }
+                        
+                        override fun onAnalysisFailed(error: Throwable) {
+                            SwingUtilities.invokeLater {
+                                Messages.showErrorDialog(
+                                    project,
+                                    "Failed to load database metadata: ${error.message}",
+                                    "Error"
+                                )
+                            }
+                        }
+                    }
+                    
+                    val metadata = analyzer!!.analyzeDatabase(
+                        schemaFilter = config.schemaFilter,
+                        useCache = true,
+                        progressIndicator = indicator,
+                        callback = callback
                     )
+                    
+                } catch (e: Exception) {
+                    DBDocGenLogger.error("Failed to load database metadata", e)
+                    SwingUtilities.invokeLater {
+                        Messages.showErrorDialog(
+                            project,
+                            "Failed to load database metadata: ${e.message}",
+                            "Error"
+                        )
+                    }
                 }
             }
-        }.start()
+            
+            override fun onCancel() {
+                DBDocGenLogger.info("Database metadata loading cancelled by user")
+            }
+        })
     }
     
     private fun refreshDatabase() {

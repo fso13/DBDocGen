@@ -29,6 +29,9 @@ dependencies {
     // Using runtimeOnly ensures it's included in the plugin's lib/ folder
     implementation("org.postgresql:postgresql:42.7.3")
     
+    // HikariCP connection pool
+    implementation("com.zaxxer:HikariCP:5.1.0")
+    
     // Apache FreeMarker for templates
     implementation("org.freemarker:freemarker:2.3.32")
     

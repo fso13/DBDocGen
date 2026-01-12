@@ -422,13 +422,13 @@
                 </#if>
             </div>
             
-            <#if function.isStrict || function.isVolatile || function.securityDefiner>
+            <#if function.strict || function.volatile || function.securityDefiner>
                 <h2>Properties</h2>
                 <div style="margin-bottom: 20px;">
-                    <#if function.isStrict>
+                    <#if function.strict>
                         <span class="badge badge-warning">STRICT</span>
                     </#if>
-                    <#if function.isVolatile>
+                    <#if function.volatile>
                         <span class="badge badge-info">VOLATILE</span>
                     <#else>
                         <span class="badge badge-success">IMMUTABLE/STABLE</span>

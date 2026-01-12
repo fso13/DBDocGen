@@ -353,10 +353,13 @@
         
         <#if mermaidDiagram?? && mermaidDiagram?has_content>
             <div class="content">
-                <h2>Entity Relationship Diagram</h2>
-                <p style="margin-bottom: 15px;">
+                <h2>Database Diagrams</h2>
+                <p style="margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <a href="${table.name}-er-diagram.html" style="display: inline-block; padding: 10px 20px; background: #667eea; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
-                        View Full ER Diagram →
+                        View ER Diagram (Mermaid) →
+                    </a>
+                    <a href="${table.name}-dbml-diagram.html" style="display: inline-block; padding: 10px 20px; background: #764ba2; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
+                        View DBML Diagram →
                     </a>
                 </p>
             </div>

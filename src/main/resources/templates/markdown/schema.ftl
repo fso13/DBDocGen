@@ -28,10 +28,10 @@ ${generateErDiagram(schema)}
 <#if schema.views?has_content && options.includeViews>
 ## Views
 
-| View Name | Type | Description |
-|-----------|------|-------------|
+| View Name | Type | Columns | Description |
+|-----------|------|---------|-------------|
 <#list schema.views as view>
-| ${view.name} | <#if view.materialized>Materialized View<#else>View</#if> | ${view.comment!""} |
+| [${view.name}](views/${view.name}.md) | <#if view.materialized>Materialized View<#else>View</#if> | ${view.columns?size} | ${view.comment!""} |
 </#list>
 </#if>
 

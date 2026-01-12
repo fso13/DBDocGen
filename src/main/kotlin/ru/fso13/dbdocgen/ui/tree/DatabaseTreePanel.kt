@@ -260,64 +260,7 @@ class DatabaseTreePanel(
         
         // Add schemas with all children immediately
         metadata.schemas.forEach { schema ->
-            val schemaNode = DefaultMutableTreeNode("Schema: ${schema.name}")
-            dbNode.add(schemaNode)
-            
-            // Add tables with columns and triggers
-            if (schema.tables.isNotEmpty()) {
-                val tablesNode = DefaultMutableTreeNode("Tables (${schema.tables.size})")
-                schemaNode.add(tablesNode)
-                
-                schema.tables.forEach { table ->
-                    val tableNode = DefaultMutableTreeNode(table.name)
-                    tablesNode.add(tableNode)
-                    
-                    // Add columns
-                    if (table.columns.isNotEmpty()) {
-                        val columnsNode = DefaultMutableTreeNode("Columns (${table.columns.size})")
-                        tableNode.add(columnsNode)
-                        table.columns.forEach { column ->
-                            columnsNode.add(DefaultMutableTreeNode(column.name))
-                        }
-                    }
-                    
-                    // Add triggers
-                    if (table.triggers.isNotEmpty()) {
-                        val triggersNode = DefaultMutableTreeNode("Triggers (${table.triggers.size})")
-                        tableNode.add(triggersNode)
-                        table.triggers.forEach { trigger ->
-                            triggersNode.add(DefaultMutableTreeNode(trigger.name))
-                        }
-                    }
-                }
-            }
-            
-            // Add views
-            if (schema.views.isNotEmpty()) {
-                val viewsNode = DefaultMutableTreeNode("Views (${schema.views.size})")
-                schemaNode.add(viewsNode)
-                schema.views.forEach { view ->
-                    viewsNode.add(DefaultMutableTreeNode(view.name))
-                }
-            }
-            
-            // Add functions
-            if (schema.functions.isNotEmpty()) {
-                val functionsNode = DefaultMutableTreeNode("Functions (${schema.functions.size})")
-                schemaNode.add(functionsNode)
-                schema.functions.forEach { function ->
-                    functionsNode.add(DefaultMutableTreeNode(function.name))
-                }
-            }
-            
-            // Add sequences
-            if (schema.sequences.isNotEmpty()) {
-                val sequencesNode = DefaultMutableTreeNode("Sequences (${schema.sequences.size})")
-                schemaNode.add(sequencesNode)
-                schema.sequences.forEach { sequence ->
-                    sequencesNode.add(DefaultMutableTreeNode(sequence.name))
-                }
-            }
+            addSchema(schema)
         }
         
         // Refresh tree
@@ -327,6 +270,288 @@ class DatabaseTreePanel(
         tree.expandRow(0)
         if (rootNode.childCount > 0) {
             tree.expandRow(1)
+        }
+    }
+    
+    /**
+     * Initialize tree with database name
+     */
+    fun initializeTree(databaseName: String) {
+        currentMetadata = null
+        rootNode.removeAllChildren()
+        val dbNode = DefaultMutableTreeNode(databaseName)
+        rootNode.add(dbNode)
+        treeModel.reload()
+        tree.expandRow(0)
+    }
+    
+    /**
+     * Add schema to tree (incremental update)
+     */
+    fun addSchema(schema: Schema) {
+        val dbNode = rootNode.getChildAt(0) as? DefaultMutableTreeNode ?: return
+        
+        // Check if schema already exists
+        val existingSchemaNode = findSchemaNode(schema.name)
+        if (existingSchemaNode != null) {
+            return // Schema already exists
+        }
+        
+        val schemaNode = DefaultMutableTreeNode("Schema: ${schema.name}")
+        dbNode.add(schemaNode)
+        
+        // Update metadata
+        val dbName = dbNode.userObject?.toString() ?: "Database"
+        if (currentMetadata != null) {
+            val existingSchema = currentMetadata!!.schemas.find { it.name == schema.name }
+            if (existingSchema == null) {
+                currentMetadata = currentMetadata!!.copy(
+                    schemas = currentMetadata!!.schemas + schema
+                )
+            }
+        } else {
+            // Create new metadata
+            currentMetadata = ru.fso13.dbdocgen.core.metadata.DatabaseMetadata(
+                databaseName = dbName,
+                serverVersion = null,
+                schemas = listOf(schema),
+                roles = emptyList()
+            )
+        }
+        
+        // Update tree in EDT
+        SwingUtilities.invokeLater {
+            treeModel.reload()
+            if (rootNode.childCount > 0) {
+                tree.expandRow(1)
+            }
+        }
+    }
+    
+    /**
+     * Add tables to schema (incremental update)
+     */
+    fun addTables(schemaName: String, tables: List<Table>) {
+        val schemaNode = findSchemaNode(schemaName) ?: return
+        
+        // Remove existing tables node if present
+        val existingTablesNode = findChildNode(schemaNode) { it.userObject.toString().startsWith("Tables (") }
+        existingTablesNode?.let { schemaNode.remove(it) }
+        
+        if (tables.isNotEmpty()) {
+            val tablesNode = DefaultMutableTreeNode("Tables (${tables.size})")
+            schemaNode.add(tablesNode)
+            
+            // Add table nodes (without details yet)
+            tables.forEach { table ->
+                val tableNode = DefaultMutableTreeNode(table.name)
+                tablesNode.add(tableNode)
+            }
+            
+            // Update metadata
+            updateMetadataSchema(schemaName) { schema ->
+                schema.copy(tables = tables)
+            }
+            
+            // Update tree in EDT
+            SwingUtilities.invokeLater {
+                treeModel.reload()
+            }
+        }
+    }
+    
+    /**
+     * Update table with details (incremental update)
+     */
+    fun updateTable(schemaName: String, table: Table) {
+        val schemaNode = findSchemaNode(schemaName) ?: return
+        val tablesNode = findChildNode(schemaNode) { it.userObject.toString().startsWith("Tables (") } ?: return
+        val tableNode = findChildNode(tablesNode) { it.userObject == table.name } ?: return
+        
+        // Remove existing children (columns, triggers)
+        tableNode.removeAllChildren()
+        
+        // Add columns
+        if (table.columns.isNotEmpty()) {
+            val columnsNode = DefaultMutableTreeNode("Columns (${table.columns.size})")
+            tableNode.add(columnsNode)
+            table.columns.forEach { column ->
+                columnsNode.add(DefaultMutableTreeNode(column.name))
+            }
+        }
+        
+        // Add triggers
+        if (table.triggers.isNotEmpty()) {
+            val triggersNode = DefaultMutableTreeNode("Triggers (${table.triggers.size})")
+            tableNode.add(triggersNode)
+            table.triggers.forEach { trigger ->
+                triggersNode.add(DefaultMutableTreeNode(trigger.name))
+            }
+        }
+        
+        // Update metadata
+        updateMetadataSchema(schemaName) { schema ->
+            val existingTableIndex = schema.tables.indexOfFirst { it.name == table.name }
+            if (existingTableIndex >= 0) {
+                schema.copy(tables = schema.tables.toMutableList().apply {
+                    this[existingTableIndex] = table
+                })
+            } else {
+                schema.copy(tables = schema.tables + table)
+            }
+        }
+        
+        // Update tree in EDT
+        SwingUtilities.invokeLater {
+            treeModel.nodeChanged(tableNode)
+        }
+    }
+    
+    /**
+     * Add views to schema (incremental update)
+     */
+    fun addViews(schemaName: String, views: List<ru.fso13.dbdocgen.core.metadata.View>) {
+        val schemaNode = findSchemaNode(schemaName) ?: return
+        
+        // Remove existing views node if present
+        val existingViewsNode = findChildNode(schemaNode) { it.userObject.toString().startsWith("Views (") }
+        existingViewsNode?.let { schemaNode.remove(it) }
+        
+        if (views.isNotEmpty()) {
+            val viewsNode = DefaultMutableTreeNode("Views (${views.size})")
+            schemaNode.add(viewsNode)
+            views.forEach { view ->
+                viewsNode.add(DefaultMutableTreeNode(view.name))
+            }
+            
+            // Update metadata
+            updateMetadataSchema(schemaName) { schema ->
+                schema.copy(views = views)
+            }
+            
+            // Update tree in EDT
+            SwingUtilities.invokeLater {
+                treeModel.reload()
+            }
+        }
+    }
+    
+    /**
+     * Add functions to schema (incremental update)
+     */
+    fun addFunctions(schemaName: String, functions: List<ru.fso13.dbdocgen.core.metadata.Function>) {
+        val schemaNode = findSchemaNode(schemaName) ?: return
+        
+        // Remove existing functions node if present
+        val existingFunctionsNode = findChildNode(schemaNode) { it.userObject.toString().startsWith("Functions (") }
+        existingFunctionsNode?.let { schemaNode.remove(it) }
+        
+        if (functions.isNotEmpty()) {
+            val functionsNode = DefaultMutableTreeNode("Functions (${functions.size})")
+            schemaNode.add(functionsNode)
+            functions.forEach { function ->
+                functionsNode.add(DefaultMutableTreeNode(function.name))
+            }
+            
+            // Update metadata
+            updateMetadataSchema(schemaName) { schema ->
+                schema.copy(functions = functions)
+            }
+            
+            // Update tree in EDT
+            SwingUtilities.invokeLater {
+                treeModel.reload()
+            }
+        }
+    }
+    
+    /**
+     * Add sequences to schema (incremental update)
+     */
+    fun addSequences(schemaName: String, sequences: List<ru.fso13.dbdocgen.core.metadata.Sequence>) {
+        val schemaNode = findSchemaNode(schemaName) ?: return
+        
+        // Remove existing sequences node if present
+        val existingSequencesNode = findChildNode(schemaNode) { it.userObject.toString().startsWith("Sequences (") }
+        existingSequencesNode?.let { schemaNode.remove(it) }
+        
+        if (sequences.isNotEmpty()) {
+            val sequencesNode = DefaultMutableTreeNode("Sequences (${sequences.size})")
+            schemaNode.add(sequencesNode)
+            sequences.forEach { sequence ->
+                sequencesNode.add(DefaultMutableTreeNode(sequence.name))
+            }
+            
+            // Update metadata
+            updateMetadataSchema(schemaName) { schema ->
+                schema.copy(sequences = sequences)
+            }
+            
+            // Update tree in EDT
+            SwingUtilities.invokeLater {
+                treeModel.reload()
+            }
+        }
+    }
+    
+    /**
+     * Helper to find schema node
+     */
+    private fun findSchemaNode(schemaName: String): DefaultMutableTreeNode? {
+        val dbNode = rootNode.getChildAt(0) as? DefaultMutableTreeNode ?: return null
+        for (i in 0 until dbNode.childCount) {
+            val node = dbNode.getChildAt(i) as? DefaultMutableTreeNode
+            if (node?.userObject?.toString() == "Schema: $schemaName") {
+                return node
+            }
+        }
+        return null
+    }
+    
+    /**
+     * Helper to find child node by predicate
+     */
+    private fun findChildNode(parent: DefaultMutableTreeNode, predicate: (DefaultMutableTreeNode) -> Boolean): DefaultMutableTreeNode? {
+        for (i in 0 until parent.childCount) {
+            val node = parent.getChildAt(i) as? DefaultMutableTreeNode
+            if (node != null && predicate(node)) {
+                return node
+            }
+        }
+        return null
+    }
+    
+    /**
+     * Helper to update metadata schema
+     */
+    private fun updateMetadataSchema(schemaName: String, updater: (Schema) -> Schema) {
+        if (currentMetadata != null) {
+            val schemaIndex = currentMetadata!!.schemas.indexOfFirst { it.name == schemaName }
+            if (schemaIndex >= 0) {
+                val updatedSchema = updater(currentMetadata!!.schemas[schemaIndex])
+                currentMetadata = currentMetadata!!.copy(
+                    schemas = currentMetadata!!.schemas.toMutableList().apply {
+                        this[schemaIndex] = updatedSchema
+                    }
+                )
+            } else {
+                // Schema not found, create new one
+                val newSchema = updater(Schema(name = schemaName, owner = "", comment = null, tables = emptyList(), views = emptyList(), functions = emptyList(), sequences = emptyList()))
+                currentMetadata = currentMetadata!!.copy(
+                    schemas = currentMetadata!!.schemas + newSchema
+                )
+            }
+        } else {
+            // Create new metadata with schema
+            val newSchema = updater(Schema(name = schemaName, owner = "", comment = null, tables = emptyList(), views = emptyList(), functions = emptyList(), sequences = emptyList()))
+            val dbNode = rootNode.getChildAt(0) as? DefaultMutableTreeNode
+            val dbName = dbNode?.userObject?.toString() ?: "Database"
+            currentMetadata = ru.fso13.dbdocgen.core.metadata.DatabaseMetadata(
+                databaseName = dbName,
+                serverVersion = null,
+                schemas = listOf(newSchema),
+                roles = emptyList()
+            )
         }
     }
 }

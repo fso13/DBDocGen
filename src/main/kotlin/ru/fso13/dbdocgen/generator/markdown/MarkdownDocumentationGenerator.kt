@@ -137,6 +137,14 @@ class MarkdownDocumentationGenerator : DocumentationGenerator {
             .forEach { table ->
                 generateTableDoc(table, schema, metadata, outputPath, options)
             }
+        
+        // Generate view documentation
+        if (options.includeViews) {
+            schema.views
+                .forEach { view ->
+                    generateViewDoc(view, schema, metadata, outputPath, options)
+                }
+        }
     }
     
     private fun generateTableDoc(
@@ -159,6 +167,30 @@ class MarkdownDocumentationGenerator : DocumentationGenerator {
         )
         
         FileWriter(tableFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateViewDoc(
+        view: ru.fso13.dbdocgen.core.metadata.View,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        outputPath: File,
+        options: GenerationOptions
+    ) {
+        val viewDir = File(outputPath, "schemas/${schema.name}/views")
+        viewDir.mkdirs()
+        
+        val viewFile = File(viewDir, "${view.name}.md")
+        val template = templateConfig.getTemplate("view.ftl")
+        val dataModel = mapOf(
+            "view" to view,
+            "schema" to schema,
+            "options" to options,
+            "generateErDiagram" to ErDiagramMethod(metadata, options)
+        )
+        
+        FileWriter(viewFile).use { writer ->
             template.process(dataModel, writer)
         }
     }

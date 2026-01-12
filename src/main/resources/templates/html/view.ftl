@@ -371,6 +371,12 @@
                         <div class="info-value">${view.owner}</div>
                     </div>
                 </#if>
+                <#if view.columns?has_content>
+                    <div class="info-item">
+                        <div class="info-label">Columns</div>
+                        <div class="info-value">${view.columns?size}</div>
+                    </div>
+                </#if>
                 <#if view.dependencies?has_content>
                     <div class="info-item">
                         <div class="info-label">Dependencies</div>
@@ -378,6 +384,34 @@
                     </div>
                 </#if>
             </div>
+            
+            <#if view.columns?has_content>
+                <h2>Columns</h2>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Name</th>
+                            <th>Type</th>
+                            <th>Nullable</th>
+                            <th>Default</th>
+                            <th>Comment</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <#list view.columns as column>
+                            <tr>
+                                <td><strong>${column.name}</strong></td>
+                                <td>${column.dataType}</td>
+                                <td class="<#if column.nullable>nullable<#else>not-nullable</#if>">
+                                    <#if column.nullable>YES<#else>NO</#if>
+                                </td>
+                                <td>${column.defaultValue!""}</td>
+                                <td>${column.comment!""}</td>
+                            </tr>
+                        </#list>
+                    </tbody>
+                </table>
+            </#if>
             
             <#if view.dependencies?has_content>
                 <h2>Dependencies</h2>

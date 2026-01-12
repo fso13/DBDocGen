@@ -7,6 +7,7 @@ import ru.fso13.dbdocgen.core.metadata.DatabaseMetadata
 import ru.fso13.dbdocgen.generator.DocumentationGenerator
 import ru.fso13.dbdocgen.generator.GenerationOptions
 import ru.fso13.dbdocgen.generator.markdown.MermaidDiagramGenerator
+import ru.fso13.dbdocgen.generator.markdown.DbmlDiagramGenerator
 import ru.fso13.dbdocgen.utils.exceptions.DocumentationGenerationException
 import ru.fso13.dbdocgen.utils.logging.DBDocGenLogger
 import java.io.File
@@ -112,6 +113,9 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         // Generate ER diagram page for schema
         generateErDiagramPage(schema, metadata, schemaDir, options)
         
+        // Generate DBML diagram page for schema
+        generateDbmlDiagramPage(schema, metadata, schemaDir, options)
+        
         // Generate table pages
         schema.tables
             .filter { options.includeTables.isEmpty() || options.includeTables.contains(it.name) }
@@ -168,6 +172,10 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         // Generate ER diagram page for table
         val tableErDiagramFile = File(tableDir, "${table.name}-er-diagram.html")
         generateErDiagramPageForTable(table, schema, metadata, tableErDiagramFile, options)
+        
+        // Generate DBML diagram page for table
+        val tableDbmlDiagramFile = File(tableDir, "${table.name}-dbml-diagram.html")
+        generateDbmlDiagramPageForTable(table, schema, metadata, tableDbmlDiagramFile, options)
     }
     
     private fun generateErDiagramPage(
@@ -261,14 +269,73 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         
         val functionFile = File(functionDir, "${function.name}.html")
         val template = templateConfig.getTemplate("function.ftl")
+        // Create a map with boolean properties accessible without 'is' prefix for FreeMarker
+        val functionMap = mapOf(
+            "name" to function.name,
+            "schema" to function.schema,
+            "signature" to function.signature,
+            "returnType" to function.returnType,
+            "language" to function.language,
+            "body" to function.body,
+            "parameters" to function.parameters,
+            "comment" to function.comment,
+            "strict" to function.isStrict,
+            "volatile" to function.isVolatile,
+            "securityDefiner" to function.securityDefiner
+        )
         val dataModel = mapOf(
-            "function" to function,
+            "function" to functionMap,
             "schema" to schema,
             "database" to metadata,
             "options" to options
         )
         
         FileWriter(functionFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateDbmlDiagramPage(
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        schemaDir: File,
+        options: GenerationOptions
+    ) {
+        val dbmlDiagramFile = File(schemaDir, "dbml-diagram.html")
+        val template = templateConfig.getTemplate("dbml-diagram.ftl")
+        val dbmlContent = DbmlDiagramGenerator.generateDbml(schema, metadata, options)
+        
+        val dataModel = mapOf(
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "dbmlContent" to dbmlContent
+        )
+        
+        FileWriter(dbmlDiagramFile).use { writer ->
+            template.process(dataModel, writer)
+        }
+    }
+    
+    private fun generateDbmlDiagramPageForTable(
+        table: ru.fso13.dbdocgen.core.metadata.Table,
+        schema: ru.fso13.dbdocgen.core.metadata.Schema,
+        metadata: DatabaseMetadata,
+        dbmlDiagramFile: File,
+        options: GenerationOptions
+    ) {
+        val template = templateConfig.getTemplate("dbml-diagram.ftl")
+        val dbmlContent = DbmlDiagramGenerator.generateDbmlForTable(table, schema, metadata, options)
+        
+        val dataModel = mapOf(
+            "table" to table,
+            "schema" to schema,
+            "database" to metadata,
+            "options" to options,
+            "dbmlContent" to dbmlContent
+        )
+        
+        FileWriter(dbmlDiagramFile).use { writer ->
             template.process(dataModel, writer)
         }
     }

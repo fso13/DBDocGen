@@ -21,66 +21,65 @@ class IndexAnalyzer(private val connection: DatabaseConnection) {
         DBDocGenLogger.debug("Analyzing indexes for table: $schemaName.$tableName")
         
         return try {
-            val conn = connection.getConnection()
-            val indexes = mutableListOf<Index>()
-            
-            // Query to get all indexes for a table
-            val query = """
-                SELECT
-                    i.indexname as index_name,
-                    i.indexdef as index_definition,
-                    am.amname as access_method,
-                    idx.indisunique as is_unique,
-                    obj_description(c.oid, 'pg_class') as comment
-                FROM pg_indexes i
-                JOIN pg_class c ON c.relname = i.indexname
-                JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = i.schemaname
-                JOIN pg_index idx ON idx.indexrelid = c.oid
-                JOIN pg_am am ON am.oid = c.relam
-                WHERE i.schemaname = ?
-                  AND i.tablename = ?
-                ORDER BY i.indexname
-            """.trimIndent()
-            
-            val stmt = conn.prepareStatement(query)
-            stmt.setString(1, schemaName)
-            stmt.setString(2, tableName)
-            val rs = stmt.executeQuery()
-            
-            while (rs.next()) {
-                val indexName = rs.getString("index_name")
-                val accessMethod = rs.getString("access_method")
-                val isUnique = rs.getBoolean("is_unique")
-                val comment = rs.getString("comment")
+            connection.getConnection().use { conn ->
+                val indexes = mutableListOf<Index>()
                 
-                // Get index type
-                val indexType = parseIndexType(accessMethod)
+                // Query to get all indexes for a table
+                val query = """
+                    SELECT
+                        i.indexname as index_name,
+                        i.indexdef as index_definition,
+                        am.amname as access_method,
+                        idx.indisunique as is_unique,
+                        obj_description(c.oid, 'pg_class') as comment
+                    FROM pg_indexes i
+                    JOIN pg_class c ON c.relname = i.indexname
+                    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = i.schemaname
+                    JOIN pg_index idx ON idx.indexrelid = c.oid
+                    JOIN pg_am am ON am.oid = c.relam
+                    WHERE i.schemaname = ?
+                      AND i.tablename = ?
+                    ORDER BY i.indexname
+                """.trimIndent()
                 
-                // Get index columns with sort order
-                val columns = getIndexColumns(conn, schemaName, indexName)
+                conn.prepareStatement(query).use { stmt ->
+                    stmt.setString(1, schemaName)
+                    stmt.setString(2, tableName)
+                    stmt.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            val indexName = rs.getString("index_name")
+                            val accessMethod = rs.getString("access_method")
+                            val isUnique = rs.getBoolean("is_unique")
+                            val comment = rs.getString("comment")
+                            
+                            // Get index type
+                            val indexType = parseIndexType(accessMethod)
+                            
+                            // Get index columns with sort order
+                            val columns = getIndexColumns(conn, schemaName, indexName)
+                            
+                            // Get partial index condition
+                            val condition = getIndexCondition(conn, schemaName, indexName)
+                            
+                            indexes.add(
+                                Index(
+                                    name = indexName,
+                                    tableName = tableName,
+                                    schema = schemaName,
+                                    indexType = indexType,
+                                    isUnique = isUnique,
+                                    columns = columns,
+                                    condition = condition,
+                                    comment = comment
+                                )
+                            )
+                        }
+                    }
+                }
                 
-                // Get partial index condition
-                val condition = getIndexCondition(conn, schemaName, indexName)
-                
-                indexes.add(
-                    Index(
-                        name = indexName,
-                        tableName = tableName,
-                        schema = schemaName,
-                        indexType = indexType,
-                        isUnique = isUnique,
-                        columns = columns,
-                        condition = condition,
-                        comment = comment
-                    )
-                )
+                DBDocGenLogger.debug("Found ${indexes.size} indexes for table $schemaName.$tableName")
+                indexes
             }
-            
-            rs.close()
-            stmt.close()
-            
-            DBDocGenLogger.debug("Found ${indexes.size} indexes for table $schemaName.$tableName")
-            indexes
         } catch (e: Exception) {
             val errorMsg = "Failed to analyze indexes for table $schemaName.$tableName: ${e.message}"
             DBDocGenLogger.error(errorMsg, e)

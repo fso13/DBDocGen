@@ -18,23 +18,24 @@ class ConstraintAnalyzer(private val connection: DatabaseConnection) {
         DBDocGenLogger.debug("Analyzing constraints for table: $schemaName.$tableName")
         
         return try {
-            val conn = connection.getConnection()
-            val constraints = mutableListOf<Constraint>()
-            
-            // Analyze primary keys
-            constraints.addAll(analyzePrimaryKeys(conn, schemaName, tableName))
-            
-            // Analyze foreign keys
-            constraints.addAll(analyzeForeignKeys(conn, schemaName, tableName))
-            
-            // Analyze unique constraints
-            constraints.addAll(analyzeUniqueConstraints(conn, schemaName, tableName))
-            
-            // Analyze check constraints
-            constraints.addAll(analyzeCheckConstraints(conn, schemaName, tableName))
-            
-            DBDocGenLogger.debug("Found ${constraints.size} constraints for table $schemaName.$tableName")
-            constraints
+            connection.getConnection().use { conn ->
+                val constraints = mutableListOf<Constraint>()
+                
+                // Analyze primary keys
+                constraints.addAll(analyzePrimaryKeys(conn, schemaName, tableName))
+                
+                // Analyze foreign keys
+                constraints.addAll(analyzeForeignKeys(conn, schemaName, tableName))
+                
+                // Analyze unique constraints
+                constraints.addAll(analyzeUniqueConstraints(conn, schemaName, tableName))
+                
+                // Analyze check constraints
+                constraints.addAll(analyzeCheckConstraints(conn, schemaName, tableName))
+                
+                DBDocGenLogger.debug("Found ${constraints.size} constraints for table $schemaName.$tableName")
+                constraints
+            }
         } catch (e: Exception) {
             val errorMsg = "Failed to analyze constraints for table $schemaName.$tableName: ${e.message}"
             DBDocGenLogger.error(errorMsg, e)

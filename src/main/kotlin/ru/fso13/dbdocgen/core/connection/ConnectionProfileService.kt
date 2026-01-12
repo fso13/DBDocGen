@@ -145,6 +145,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
     
     /**
      * Load connection profile by ID
+     * Note: Password loading is done in background thread if called from EDT
      */
     fun loadProfile(id: String): ConnectionConfig? {
         val profileData = state.profiles.find { it.id == id } ?: return null
@@ -209,6 +210,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
     
     /**
      * Delete connection profile
+     * Note: Password removal is done in background thread if called from EDT
      */
     fun deleteProfile(id: String) {
         val profileData = state.profiles.find { it.id == id }
