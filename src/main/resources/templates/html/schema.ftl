@@ -332,10 +332,13 @@
         
         <#if mermaidDiagram?? && mermaidDiagram?has_content>
             <div class="content">
-                <h2>Entity Relationship Diagram</h2>
-                <p style="margin-bottom: 15px;">
+                <h2>Database Diagrams</h2>
+                <p style="margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
                     <a href="er-diagram.html" style="display: inline-block; padding: 10px 20px; background: #667eea; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
-                        View Full ER Diagram →
+                        View ER Diagram (Mermaid) →
+                    </a>
+                    <a href="dbml-diagram.html" style="display: inline-block; padding: 10px 20px; background: #764ba2; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
+                        View DBML Diagram →
                     </a>
                 </p>
             </div>
@@ -374,14 +377,16 @@
                         <tr>
                             <th>Name</th>
                             <th>Type</th>
+                            <th>Columns</th>
                             <th>Comment</th>
                         </tr>
                     </thead>
                     <tbody>
                         <#list schema.views as view>
                             <tr>
-                                <td>${view.name}</td>
+                                <td><a href="views/${view.name}.html">${view.name}</a></td>
                                 <td><#if view.materialized>Materialized View<#else>View</#if></td>
+                                <td>${view.columns?size}</td>
                                 <td>${view.comment!""}</td>
                             </tr>
                         </#list>
@@ -404,7 +409,7 @@
                     <tbody>
                         <#list schema.functions as function>
                             <tr>
-                                <td>${function.name}</td>
+                                <td><a href="functions/${function.name}.html">${function.name}</a></td>
                                 <td>${function.returnType}</td>
                                 <td>${function.language}</td>
                             </tr>

@@ -358,6 +358,20 @@
         </div>
         
         <div class="schemas-list">
+            <h2>Database Diagrams</h2>
+            <div style="margin-bottom: 30px; padding: 20px; background: #f8f9fa; border-radius: 8px;">
+                <p style="margin-bottom: 15px; display: flex; gap: 10px; flex-wrap: wrap;">
+                    <a href="er-diagram.html" style="display: inline-block; padding: 10px 20px; background: #667eea; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
+                        View ER Diagram (Mermaid) →
+                    </a>
+                    <a href="dbml-diagram.html" style="display: inline-block; padding: 10px 20px; background: #764ba2; color: white; text-decoration: none; border-radius: 4px; font-weight: 500;">
+                        View DBML Diagram →
+                    </a>
+                </p>
+            </div>
+        </div>
+        
+        <div class="schemas-list">
             <h2>Database Schemas</h2>
             <#list schemas as schema>
                 <div class="schema-item">
@@ -372,6 +386,11 @@
                         </#if>
                         <#if schema.comment??>
                             <br><em>${schema.comment}</em>
+                        </#if>
+                        <#if schema.tables?size gt 0>
+                            <br>
+                            <a href="schemas/${schema.name}/er-diagram.html" style="color: #667eea; text-decoration: none; font-size: 0.9em; margin-right: 10px;">ER Diagram</a>
+                            <a href="schemas/${schema.name}/dbml-diagram.html" style="color: #764ba2; text-decoration: none; font-size: 0.9em;">DBML Diagram</a>
                         </#if>
                     </div>
                 </div>

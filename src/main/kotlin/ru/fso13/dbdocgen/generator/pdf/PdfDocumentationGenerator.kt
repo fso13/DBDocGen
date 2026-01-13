@@ -7,17 +7,21 @@ import org.apache.pdfbox.pdmodel.common.PDRectangle
 import org.apache.pdfbox.pdmodel.font.PDType1Font
 import org.apache.pdfbox.pdmodel.font.Standard14Fonts
 import org.apache.pdfbox.pdmodel.font.PDType0Font
+import org.apache.pdfbox.pdmodel.graphics.image.LosslessFactory
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
 import org.apache.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
+import org.apache.pdfbox.util.Matrix
 import ru.fso13.dbdocgen.core.metadata.*
 import ru.fso13.dbdocgen.generator.DocumentationGenerator
 import ru.fso13.dbdocgen.generator.GenerationOptions
 import ru.fso13.dbdocgen.utils.exceptions.DocumentationGenerationException
 import ru.fso13.dbdocgen.utils.logging.DBDocGenLogger
 import java.awt.Font
+import java.awt.image.BufferedImage
 import java.io.File
 import java.io.File as JavaFile
+import javax.imageio.ImageIO
 import java.time.format.DateTimeFormatter
 
 /**
@@ -295,12 +299,13 @@ class PdfDocumentationGenerator : DocumentationGenerator {
     
     /**
      * Safe showText that handles unsupported characters
+     * Uses setTextMatrix for absolute positioning to avoid offset accumulation
      */
     private fun safeShowText(cs: PDPageContentStream, font: org.apache.pdfbox.pdmodel.font.PDFont, text: String, x: Float, y: Float, fontSize: Float = bodyFontSize) {
         try {
             cs.beginText()
             cs.setFont(font, fontSize)
-            cs.newLineAtOffset(x, y)
+            cs.setTextMatrix(Matrix.getTranslateInstance(x, y))
             cs.showText(text)
             cs.endText()
         } catch (e: IllegalArgumentException) {
@@ -321,7 +326,7 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 try {
                     cs.beginText()
                     cs.setFont(font, fontSize)
-                    cs.newLineAtOffset(x, y)
+                    cs.setTextMatrix(Matrix.getTranslateInstance(x, y))
                     cs.showText(safeText)
                     cs.endText()
                 } catch (e2: Exception) {
@@ -334,17 +339,27 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         }
     }
     
-    private val titleFontSize = 24f
-    private val headingFontSize = 18f
-    private val subheadingFontSize = 14f
+    // Color scheme - modern professional palette
+    private val primaryColor = floatArrayOf(0.2f, 0.4f, 0.8f)      // Blue
+    private val secondaryColor = floatArrayOf(0.1f, 0.6f, 0.5f)   // Teal
+    private val accentColor = floatArrayOf(0.9f, 0.3f, 0.2f)      // Red/Orange
+    private val darkGray = floatArrayOf(0.2f, 0.2f, 0.2f)          // Dark gray
+    private val lightGray = floatArrayOf(0.9f, 0.9f, 0.9f)        // Light gray
+    private val tableHeaderColor = floatArrayOf(0.25f, 0.45f, 0.85f) // Lighter blue for table headers
+    private val tableRowColor = floatArrayOf(0.98f, 0.98f, 0.99f)    // Very light blue-gray for alternating rows
+    private val borderColor = floatArrayOf(0.7f, 0.7f, 0.75f)       // Soft gray for borders
+    
+    private val titleFontSize = 32f  // Increased for more impact
+    private val headingFontSize = 20f  // Increased
+    private val subheadingFontSize = 15f  // Increased
     private val bodyFontSize = 11f
     private val codeFontSize = 9f
     
     private val margin = 50f
-    private val topMargin = 70f
-    private val bottomMargin = 50f
-    private val lineHeight = 14f
-    private val paragraphSpacing = 8f
+    private val topMargin = 80f  // Increased for header space
+    private val bottomMargin = 60f  // Increased for footer space
+    private val lineHeight = 16f  // Increased from 14f to 16f (1.45x bodyFontSize) for better readability
+    private val paragraphSpacing = 12f  // Increased from 10f for better spacing
     
     private var currentY: Float = 0f
     private var currentPage: PDPage? = null
@@ -356,6 +371,51 @@ class PdfDocumentationGenerator : DocumentationGenerator {
     
     private val outlineItems = mutableListOf<PDOutlineItem>()
     private val pageBookmarks = mutableMapOf<String, Int>() // Bookmark name -> page number
+    
+    /**
+     * Wrap text to fit within given width
+     * @param text The text to wrap
+     * @param font The font to use for width calculation
+     * @param fontSize The font size
+     * @param maxWidth The maximum width in points
+     * @return List of text lines that fit within the width
+     */
+    private fun wrapText(text: String, font: org.apache.pdfbox.pdmodel.font.PDFont, fontSize: Float, maxWidth: Float): List<String> {
+        if (text.isEmpty()) {
+            return listOf("")
+        }
+        
+        val words = text.split(" ")
+        val lines = mutableListOf<String>()
+        var currentLine = ""
+        
+        words.forEach { word ->
+            val testLine = if (currentLine.isEmpty()) word else "$currentLine $word"
+            
+            // Calculate actual text width using font metrics
+            val testWidthPoints = try {
+                font.getStringWidth(testLine) / 1000f * fontSize
+            } catch (e: Exception) {
+                // Fallback to approximate if font calculation fails
+                fontSize * testLine.length * 0.6f
+            }
+            
+            if (testWidthPoints > maxWidth && currentLine.isNotEmpty()) {
+                // Current line is full, start new line
+                lines.add(currentLine)
+                currentLine = word
+            } else {
+                currentLine = testLine
+            }
+        }
+        
+        // Add the last line
+        if (currentLine.isNotEmpty()) {
+            lines.add(currentLine)
+        }
+        
+        return if (lines.isEmpty()) listOf("") else lines
+    }
     
     override fun generate(metadata: DatabaseMetadata, outputPath: File, options: GenerationOptions): File {
         DBDocGenLogger.info("Generating PDF documentation...")
@@ -418,29 +478,70 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         contentStream = PDPageContentStream(document, page)
         val cs = contentStream!!
         
-        currentY = pageHeight - topMargin
+        // Draw decorative header bar
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
+        cs.addRect(0f, pageHeight - 100f, pageWidth, 100f)
+        cs.fill()
         
-        // Title
+        // Add subtle pattern/decoration
+        cs.setNonStrokingColor(0.15f, 0.35f, 0.75f)
+        cs.addRect(0f, pageHeight - 100f, pageWidth, 5f)
+        cs.fill()
+        
+        currentY = pageHeight - 120f
+        
+        // Title with color
+        cs.setNonStrokingColor(1f, 1f, 1f)  // White text on colored background
         safeShowText(cs, titleFont!!, "Database Documentation", margin, currentY, titleFontSize)
+        currentY -= lineHeight * 3
+        
+        // Draw decorative line
+        cs.setStrokingColor(secondaryColor[0], secondaryColor[1], secondaryColor[2])
+        cs.setLineWidth(3f)
+        cs.moveTo(margin, currentY + 10f)
+        cs.lineTo(margin + 150f, currentY + 10f)
+        cs.stroke()
+        
         currentY -= lineHeight * 2
         
-        // Database name
-        safeShowText(cs, headingFont!!, metadata.databaseName, margin, currentY, headingFontSize)
-        currentY -= lineHeight * 2
+        // Database name with primary color
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
+        safeShowText(cs, headingFont!!, metadata.databaseName, margin, currentY, headingFontSize + 4f)
+        currentY -= lineHeight * 3
+        
+        // Info box with light background
+        val infoBoxY = currentY
+        val infoBoxHeight = 200f
+        cs.setNonStrokingColor(lightGray[0], lightGray[1], lightGray[2])
+        cs.addRect(margin, currentY - infoBoxHeight, contentWidth, infoBoxHeight)
+        cs.fill()
+        
+        // Border for info box
+        cs.setStrokingColor(borderColor[0], borderColor[1], borderColor[2])
+        cs.setLineWidth(1f)
+        cs.addRect(margin, currentY - infoBoxHeight, contentWidth, infoBoxHeight)
+        cs.stroke()
+        
+        currentY -= 30f
         
         // Server version
+        cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
         if (metadata.serverVersion != null) {
-            safeShowText(cs, bodyFont!!, "PostgreSQL Version: ${metadata.serverVersion}", margin, currentY)
-            currentY -= lineHeight * 1.5f
+            safeShowText(cs, bodyFont!!, "PostgreSQL Version: ${metadata.serverVersion}", margin + 20f, currentY)
+            currentY -= lineHeight * 1.8f
         }
         
         // Analyzed date
         val dateFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
         val analyzedAt = metadata.analyzedAt.format(dateFormatter)
-        safeShowText(cs, bodyFont!!, "Generated: $analyzedAt", margin, currentY)
-        currentY -= lineHeight * 3
+        safeShowText(cs, bodyFont!!, "Generated: $analyzedAt", margin + 20f, currentY)
+        currentY -= lineHeight * 2.5f
         
-        // Statistics
+        // Statistics section with icons/decoration
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
+        safeShowText(cs, subheadingFont!!, "Statistics", margin + 20f, currentY, subheadingFontSize)
+        currentY -= lineHeight * 2
+        
         val schemaCount = metadata.schemas.filter { 
             options.includeSchemas.isEmpty() || options.includeSchemas.contains(it.name) 
         }.size
@@ -450,10 +551,11 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 options.includeTables.isEmpty() || options.includeTables.contains(t.name) 
             }.size }
         
-        safeShowText(cs, bodyFont!!, "Schemas: $schemaCount", margin, currentY)
-        currentY -= lineHeight * 1.5f
+        cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
+        safeShowText(cs, bodyFont!!, "• Schemas: $schemaCount", margin + 40f, currentY)
+        currentY -= lineHeight * 1.8f
         
-        safeShowText(cs, bodyFont!!, "Tables: $tableCount", margin, currentY)
+        safeShowText(cs, bodyFont!!, "• Tables: $tableCount", margin + 40f, currentY)
         
         cs.close()
         pageBookmarks["Title"] = document!!.pages.indexOf(page)
@@ -470,9 +572,18 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         
         currentY = pageHeight - topMargin
         
-        // TOC Title
+        // TOC Title with styling
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
         safeShowText(cs, headingFont!!, "Table of Contents", margin, currentY, headingFontSize)
-        currentY -= lineHeight * 2
+        
+        // Decorative line under title
+        cs.setStrokingColor(secondaryColor[0], secondaryColor[1], secondaryColor[2])
+        cs.setLineWidth(2f)
+        cs.moveTo(margin, currentY - 10f)
+        cs.lineTo(margin + 200f, currentY - 10f)
+        cs.stroke()
+        
+        currentY -= lineHeight * 2.5f
         
         // Add outline item for TOC
         val tocOutline = PDOutlineItem()
@@ -484,6 +595,7 @@ class PdfDocumentationGenerator : DocumentationGenerator {
             options.includeSchemas.isEmpty() || options.includeSchemas.contains(it.name) 
         }
         
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
         safeShowText(cs, subheadingFont!!, "Schemas", margin, currentY, subheadingFontSize)
         currentY -= lineHeight * 1.5f
         
@@ -501,10 +613,35 @@ class PdfDocumentationGenerator : DocumentationGenerator {
             val schemaName = schema.name
             val pageRef = "Schema: $schemaName"
             
-            safeShowText(cs, bodyFont!!, "• $schemaName", margin + 20f, currentY)
+            // Bullet point in accent color
+            cs.setNonStrokingColor(secondaryColor[0], secondaryColor[1], secondaryColor[2])
+            safeShowText(cs, bodyFont!!, "•", margin + 20f, currentY)
+            
+            // Schema name in dark gray
+            cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
+            safeShowText(cs, bodyFont!!, " $schemaName", margin + 35f, currentY)
+            
+            // Dotted line
+            cs.setStrokingColor(borderColor[0], borderColor[1], borderColor[2])
+            cs.setLineWidth(0.5f)
+            val dotStartX = margin + 35f + try {
+                bodyFont!!.getStringWidth(" $schemaName") / 1000f * bodyFontSize
+            } catch (e: Exception) {
+                bodyFontSize * (" $schemaName").length * 0.6f
+            } + 10f
+            val dotEndX = pageWidth - margin - 50f
+            // Draw dotted line
+            var dotX = dotStartX
+            while (dotX < dotEndX) {
+                cs.moveTo(dotX, currentY - 3f)
+                cs.lineTo(dotX + 2f, currentY - 3f)
+                dotX += 4f
+            }
+            cs.stroke()
             
             // Page number will be filled later
             val pageNumX = pageWidth - margin - 30f
+            cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
             safeShowText(cs, bodyFont!!, "...", pageNumX, currentY)
             
             pageBookmarks[pageRef] = -1 // Will be updated later
@@ -597,60 +734,102 @@ class PdfDocumentationGenerator : DocumentationGenerator {
             addParagraph("Columns:", spacing = 0f)
             currentY -= paragraphSpacing / 2
             
-            // Table header
+            // Table header (Nullable column removed, indicated by * above field name)
             val columnHeaders = if (options.includeComments) {
-                listOf("Name", "Type", "Nullable", "Default", "Comment")
+                listOf("Name", "Type", "Default", "Comment")
             } else {
-                listOf("Name", "Type", "Nullable", "Default")
+                listOf("Name", "Type", "Default")
             }
             val columnWidths = if (options.includeComments) {
-                listOf(0.2f, 0.25f, 0.1f, 0.15f, 0.3f)
+                listOf(0.25f, 0.2f, 0.2f, 0.35f)
             } else {
-                listOf(0.3f, 0.35f, 0.15f, 0.2f)
+                listOf(0.35f, 0.4f, 0.25f)
             }
             
             // Draw table
             val tableStartY = currentY
             // Increase row height to accommodate comments and prevent text overlap
-            val baseRowHeight = lineHeight * 1.8f
-            val headerRowHeight = baseRowHeight
+            val baseRowHeight = lineHeight * 2.2f  // Increased from 1.8f to 2.2f for better spacing
+            val headerRowHeight = baseRowHeight * 1.1f  // Slightly taller header
             var tableY = tableStartY
             
-            // Estimate total table height (header + rows with potential comments)
-            val estimatedRowHeight = baseRowHeight * 1.15f // Average considering some rows may have comments
-            val estimatedTableHeight = headerRowHeight + (table.columns.size * estimatedRowHeight) + lineHeight * 2
-            if (currentY < bottomMargin + estimatedTableHeight) {
-                contentStream?.close()
+            // Check if we have enough space for at least the header - if not, create new page
+            // Don't do full recursive call, just ensure we have space for header
+            if (currentY < bottomMargin + headerRowHeight + lineHeight * 2) {
+                cs.close()
                 val newPage = PDPage(PDRectangle.A4)
                 document?.addPage(newPage)
                 currentPage = newPage
                 contentStream = PDPageContentStream(document, newPage)
+                cs = contentStream!!
                 currentY = pageHeight - topMargin
-                generateTableSection(table, schema, options)
-                return
+                addPageHeader(cs, document!!.pages.indexOf(newPage))
+                tableY = currentY
             }
             
-            // Header row
-            cs.setStrokingColor(0f, 0f, 0f)
+            // Header row with colored background
+            cs.setNonStrokingColor(tableHeaderColor[0], tableHeaderColor[1], tableHeaderColor[2])
+            cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
+            cs.fill()
+            
+            // Header border
+            cs.setStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
             cs.setLineWidth(1.5f)
             cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
             cs.stroke()
             
             var x = margin
             columnHeaders.forEachIndexed { index, header ->
-                // Better vertical centering for header text
-                val textY = tableY - headerRowHeight / 2 + bodyFontSize / 3
-                safeShowText(cs, subheadingFont!!, header, x + 5f, textY, bodyFontSize)
+                // Better vertical centering for header text (white on colored background)
+                val textY = tableY - headerRowHeight / 2 + subheadingFontSize / 3
+                cs.setNonStrokingColor(1f, 1f, 1f)  // White text
+                safeShowText(cs, subheadingFont!!, header, x + 5f, textY, subheadingFontSize * 0.85f)
                 x += contentWidth * columnWidths[index]
             }
             
             tableY -= headerRowHeight
             
             // Data rows
-            table.columns.forEach { column ->
-                // Calculate row height - increase if comment exists
-                val hasComment = options.includeComments && column.comment != null && column.comment.isNotBlank()
-                val rowHeight = if (hasComment) baseRowHeight * 1.3f else baseRowHeight
+            table.columns.forEachIndexed { rowIndex, column ->
+                // Prepare cell values (Nullable column removed)
+                // Add asterisk (*) after name for NOT NULL fields
+                val isNotNull = !column.isNullable
+                val columnName = if (isNotNull) "${column.name}*" else column.name
+                val columnType = formatColumnType(column)
+                val defaultValue = column.defaultValue ?: "-"
+                val comment = if (options.includeComments) (column.comment ?: "-") else null
+                
+                val cellValues = if (options.includeComments) {
+                    listOf(columnName, columnType, defaultValue, comment ?: "-")
+                } else {
+                    listOf(columnName, columnType, defaultValue)
+                }
+                
+                // Wrap text for each cell and calculate maximum number of lines needed
+                val wrappedCells = mutableListOf<List<String>>()
+                var maxLines = 1
+                
+                cellValues.forEachIndexed { index, value ->
+                    val cellWidth = contentWidth * columnWidths[index] - 10f  // Leave 5px padding on each side
+                    // Use bold font for Name column if field is NOT NULL
+                    val fontToUse = if (index == 0 && isNotNull) subheadingFont!! else bodyFont!!
+                    val wrapped = wrapText(value, fontToUse, bodyFontSize, cellWidth)
+                    wrappedCells.add(wrapped)
+                    maxLines = maxOf(maxLines, wrapped.size)
+                }
+                
+                // Calculate row height based on number of lines needed
+                // Add extra padding for top and bottom to prevent border overlap
+                val cellTopPadding = 8f  // Padding from top border (increased from 6f)
+                val cellBottomPadding = 8f  // Padding from bottom border (increased from 6f)
+                val lineSpacing = bodyFontSize * 1.4f  // Line spacing (increased from 1.3f for better readability)
+                // Calculate text height: first line is bodyFontSize, additional lines use lineSpacing
+                val textHeight = if (maxLines > 1) {
+                    bodyFontSize + (maxLines - 1) * lineSpacing
+                } else {
+                    bodyFontSize
+                }
+                val rowHeight = cellTopPadding + textHeight + cellBottomPadding
                 
                 if (tableY < bottomMargin + rowHeight) {
                     cs.close()
@@ -660,72 +839,77 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                     contentStream = PDPageContentStream(document, newPage)
                     cs = contentStream!!
                     currentY = pageHeight - topMargin
+                    addPageHeader(cs, document!!.pages.indexOf(newPage))
                     tableY = currentY
                     
-                    // Redraw header
-                    cs.setStrokingColor(0f, 0f, 0f)
+                    // Redraw header with colored background
+                    cs.setNonStrokingColor(tableHeaderColor[0], tableHeaderColor[1], tableHeaderColor[2])
+                    cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
+                    cs.fill()
+                    
+                    cs.setStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
                     cs.setLineWidth(1.5f)
                     cs.addRect(margin, tableY - headerRowHeight, contentWidth, headerRowHeight)
                     cs.stroke()
                     
                     var headerX = margin
                     columnHeaders.forEachIndexed { idx, header ->
-                        val textY = tableY - headerRowHeight / 2 + bodyFontSize / 3
-                        safeShowText(cs, subheadingFont!!, header, headerX + 5f, textY, bodyFontSize)
+                        val textY = tableY - headerRowHeight / 2 + subheadingFontSize / 3
+                        cs.setNonStrokingColor(1f, 1f, 1f)  // White text
+                        safeShowText(cs, subheadingFont!!, header, headerX + 5f, textY, subheadingFontSize * 0.85f)
                         headerX += contentWidth * columnWidths[idx]
                     }
                     
                     tableY -= headerRowHeight
                 }
                 
-                // Draw row border
-                cs.setStrokingColor(0.7f, 0.7f, 0.7f)
+                // Alternating row background color
+                if (rowIndex % 2 == 1) {
+                    cs.setNonStrokingColor(tableRowColor[0], tableRowColor[1], tableRowColor[2])
+                    cs.addRect(margin, tableY - rowHeight, contentWidth, rowHeight)
+                    cs.fill()
+                }
+                
+                // Draw top row border (this will be the bottom border of previous row)
+                cs.setStrokingColor(borderColor[0], borderColor[1], borderColor[2])
                 cs.setLineWidth(0.5f)
                 cs.moveTo(margin, tableY)
                 cs.lineTo(margin + contentWidth, tableY)
                 cs.stroke()
                 
-                // Draw cell content
+                // Draw cell content with text wrapping
                 var cellX = margin
-                val columnName = column.name
-                val columnType = formatColumnType(column)
-                val nullable = if (column.isNullable) "Yes" else "No"
-                val defaultValue = column.defaultValue ?: "-"
-                val comment = if (options.includeComments) (column.comment ?: "-") else null
                 
-                val cellValues = if (options.includeComments) {
-                    listOf(columnName, columnType, nullable, defaultValue, comment ?: "-")
-                } else {
-                    listOf(columnName, columnType, nullable, defaultValue)
+                // Calculate vertical position - start from below the border with padding
+                // In PDF, Y decreases downward, so text should be at tableY - cellTopPadding
+                // But safeShowText uses baseline, so first line should account for descent
+                val cellTopY = tableY - cellTopPadding
+                
+                wrappedCells.forEachIndexed { index, wrappedLines ->
+                    val cellWidth = contentWidth * columnWidths[index]
+                    
+                    // Use bold font for Name column if field is NOT NULL
+                    val fontToUse = if (index == 0 && isNotNull) subheadingFont!! else bodyFont!!
+                    
+                    // Draw each line of text - start from top and go down
+                    wrappedLines.forEachIndexed { lineIndex, line ->
+                        // Each line goes down by lineSpacing from the top
+                        // Y coordinate decreases downward in PDF, so subtract spacing for each line
+                        val lineY = cellTopY - (lineIndex * lineSpacing)
+                        // Use dark gray for text
+                        cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
+                        safeShowText(cs, fontToUse, line, cellX + 5f, lineY)
+                    }
+                    
+                    cellX += cellWidth
                 }
                 
-                // Calculate text Y position - better centering
-                val textY = tableY - rowHeight / 2 + bodyFontSize / 3
-                
-                cellValues.forEachIndexed { index, value ->
-                    // Truncate long values to fit in cell
-                    val maxLength = when {
-                        index == 0 -> 25 // Name
-                        index == 1 -> 20 // Type
-                        index == 2 -> 8  // Nullable
-                        index == 3 -> 20 // Default
-                        index == 4 -> 40 // Comment
-                        else -> 30
-                    }
-                    val displayValue = if (value.length > maxLength) {
-                        value.substring(0, maxLength - 3) + "..."
-                    } else {
-                        value
-                    }
-                    safeShowText(cs, bodyFont!!, displayValue, cellX + 5f, textY)
-                    cellX += contentWidth * columnWidths[index]
-                }
-                
+                // Move to bottom of row (for next row's top border)
                 tableY -= rowHeight
             }
             
-            // Draw bottom border
-            cs.setStrokingColor(0f, 0f, 0f)
+            // Draw bottom border with primary color
+            cs.setStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
             cs.setLineWidth(1.5f)
             cs.moveTo(margin, tableY)
             cs.lineTo(margin + contentWidth, tableY)
@@ -805,8 +989,16 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         // Add page number and header
         addPageHeader(cs, pageNumber)
         
+        // Draw decorative background for heading
+        val headingHeight = headingFontSize + 10f
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
+        cs.addRect(margin - 5f, currentY - headingHeight + 5f, contentWidth + 10f, headingHeight)
+        cs.fill()
+        
+        // Heading text in white
+        cs.setNonStrokingColor(1f, 1f, 1f)
         safeShowText(cs, headingFont!!, text, margin, currentY, headingFontSize)
-        currentY -= lineHeight * 2
+        currentY -= lineHeight * 2.5f
     }
     
     private fun addSubheading(text: String) {
@@ -825,8 +1017,18 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         }
         
         currentY -= paragraphSpacing
-        safeShowText(cs, subheadingFont!!, text, margin, currentY, subheadingFontSize)
-        currentY -= lineHeight * 1.5f
+        
+        // Draw accent line before subheading
+        cs.setStrokingColor(secondaryColor[0], secondaryColor[1], secondaryColor[2])
+        cs.setLineWidth(2f)
+        cs.moveTo(margin, currentY + 5f)
+        cs.lineTo(margin + 30f, currentY + 5f)
+        cs.stroke()
+        
+        // Subheading text in primary color
+        cs.setNonStrokingColor(primaryColor[0], primaryColor[1], primaryColor[2])
+        safeShowText(cs, subheadingFont!!, text, margin + 35f, currentY, subheadingFontSize)
+        currentY -= lineHeight * 1.8f
     }
     
     private fun addParagraph(text: String, indent: Float = 0f, spacing: Float = paragraphSpacing) {
@@ -847,18 +1049,27 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         
         currentPageY -= spacing
         
-        // Word wrap
+        // Word wrap with accurate text width calculation
         val words = text.split(" ")
         var line = ""
         var lineY = currentPageY
+        val maxWidthPoints = contentWidth - indent
         
         words.forEach { word ->
             val testLine = if (line.isEmpty()) word else "$line $word"
-            val testWidth = bodyFontSize * testLine.length * 0.6f // Approximate width
             
-            if (testWidth > contentWidth - indent && line.isNotEmpty()) {
+            // Calculate actual text width using font metrics (convert from font units to points)
+            val testWidthPoints = try {
+                bodyFont!!.getStringWidth(testLine) / 1000f * bodyFontSize
+            } catch (e: Exception) {
+                // Fallback to approximate if font calculation fails
+                bodyFontSize * testLine.length * 0.6f
+            }
+            
+            if (testWidthPoints > maxWidthPoints && line.isNotEmpty()) {
                 // Draw current line
                 try {
+                    cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
                     safeShowText(cs, bodyFont!!, line, margin + indent, lineY)
                 } catch (e: Exception) {
                     DBDocGenLogger.warn("Failed to show text: ${e.message}")
@@ -867,7 +1078,7 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 line = word
                 lineY -= lineHeight
                 
-                if (lineY < bottomMargin) {
+                if (lineY < bottomMargin + lineHeight) {
                     cs.close()
                     val newPage = PDPage(PDRectangle.A4)
                     document?.addPage(newPage)
@@ -885,19 +1096,40 @@ class PdfDocumentationGenerator : DocumentationGenerator {
         // Draw last line
         if (line.isNotEmpty()) {
             try {
+                cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
                 safeShowText(cs, bodyFont!!, line, margin + indent, lineY)
             } catch (e: Exception) {
                 DBDocGenLogger.warn("Failed to show text: ${e.message}")
             }
         }
         
-        currentY = lineY
+        currentY = lineY - lineHeight
     }
     
     private fun addPageHeader(cs: PDPageContentStream, pageNumber: Int) {
+        // Draw header line
+        cs.setStrokingColor(borderColor[0], borderColor[1], borderColor[2])
+        cs.setLineWidth(0.5f)
+        cs.moveTo(margin, pageHeight - 60f)
+        cs.lineTo(pageWidth - margin, pageHeight - 60f)
+        cs.stroke()
+        
+        // Page number with styling
         val pageNumText = "Page $pageNumber"
-        val textWidth = bodyFontSize * pageNumText.length * 0.6f
-        safeShowText(cs, bodyFont!!, pageNumText, pageWidth - margin - textWidth, pageHeight - 30f)
+        cs.setNonStrokingColor(darkGray[0], darkGray[1], darkGray[2])
+        val textWidth = try {
+            bodyFont!!.getStringWidth(pageNumText) / 1000f * bodyFontSize
+        } catch (e: Exception) {
+            bodyFontSize * pageNumText.length * 0.6f
+        }
+        safeShowText(cs, bodyFont!!, pageNumText, pageWidth - margin - textWidth, pageHeight - 45f)
+        
+        // Draw footer line
+        cs.setStrokingColor(borderColor[0], borderColor[1], borderColor[2])
+        cs.setLineWidth(0.5f)
+        cs.moveTo(margin, bottomMargin + 10f)
+        cs.lineTo(pageWidth - margin, bottomMargin + 10f)
+        cs.stroke()
     }
     
     private fun addOutline(tocPageNumber: Int) {
@@ -923,6 +1155,84 @@ class PdfDocumentationGenerator : DocumentationGenerator {
                 schemaItem.destination = schemaDest
                 outline.addLast(schemaItem)
             }
+        }
+    }
+    
+    /**
+     * Convert an image file to PDF
+     */
+    fun convertImageToPdf(imageFile: File, outputPdfFile: File) {
+        DBDocGenLogger.info("Converting image to PDF: ${imageFile.absolutePath} -> ${outputPdfFile.absolutePath}")
+        
+        try {
+            // Load the image
+            val image: BufferedImage = ImageIO.read(imageFile)
+            if (image == null) {
+                throw DocumentationGenerationException("Failed to load image: ${imageFile.absolutePath}")
+            }
+            
+            // Create PDF document
+            val document = PDDocument()
+            
+            try {
+                // Calculate page size to fit image (A4 landscape or portrait based on image aspect ratio)
+                val imageWidth = image.width.toFloat()
+                val imageHeight = image.height.toFloat()
+                val aspectRatio = imageWidth / imageHeight
+                
+                val pageWidth: Float
+                val pageHeight: Float
+                
+                // Use A4 size as base, choose orientation based on aspect ratio
+                if (aspectRatio > 1.0) {
+                    // Landscape orientation (swap width and height)
+                    pageWidth = PDRectangle.A4.height
+                    pageHeight = PDRectangle.A4.width
+                } else {
+                    // Portrait orientation
+                    pageWidth = PDRectangle.A4.width
+                    pageHeight = PDRectangle.A4.height
+                }
+                
+                // Scale image to fit page with margins
+                val margin = 36f // 0.5 inch margins
+                val maxImageWidth = pageWidth - 2 * margin
+                val maxImageHeight = pageHeight - 2 * margin
+                
+                val scaleX = maxImageWidth / imageWidth
+                val scaleY = maxImageHeight / imageHeight
+                val scale = minOf(scaleX, scaleY)
+                
+                val scaledWidth = imageWidth * scale
+                val scaledHeight = imageHeight * scale
+                
+                // Center image on page
+                val x = (pageWidth - scaledWidth) / 2
+                val y = (pageHeight - scaledHeight) / 2
+                
+                // Create page
+                val page = PDPage(PDRectangle(pageWidth, pageHeight))
+                document.addPage(page)
+                
+                // Create PDImageXObject from BufferedImage using LosslessFactory
+                val pdImage = LosslessFactory.createFromImage(document, image)
+                
+                // Draw image on page
+                PDPageContentStream(document, page).use { contentStream ->
+                    contentStream.drawImage(pdImage, x, y, scaledWidth, scaledHeight)
+                }
+                
+                // Save PDF
+                document.save(outputPdfFile)
+                
+                DBDocGenLogger.info("Image successfully converted to PDF: ${outputPdfFile.absolutePath}")
+            } finally {
+                document.close()
+            }
+        } catch (e: Exception) {
+            val errorMsg = "Failed to convert image to PDF: ${e.message}"
+            DBDocGenLogger.error(errorMsg, e)
+            throw DocumentationGenerationException(errorMsg, e)
         }
     }
 }

@@ -1,6 +1,7 @@
 package ru.fso13.dbdocgen.ui.details
 
 import ru.fso13.dbdocgen.core.metadata.*
+import ru.fso13.dbdocgen.core.metadata.Function as DbFunction
 import ru.fso13.dbdocgen.utils.i18n.I18n
 import java.awt.BorderLayout
 import java.awt.Font
@@ -136,6 +137,66 @@ class DetailsPanel : JPanel(BorderLayout()) {
         updateSqlTab(table, schema)
     }
     
+    fun showView(view: View, schema: Schema) {
+        currentTable = null
+        currentSchema = schema
+        
+        // Update info tab for view
+        updateViewInfoTab(view, schema)
+        
+        // Update SQL tab with view definition
+        updateViewSqlTab(view)
+        
+        // Clear other tabs
+        (columnsTable.model as DefaultTableModel).rowCount = 0
+        (indexesTable.model as DefaultTableModel).rowCount = 0
+        (constraintsTable.model as DefaultTableModel).rowCount = 0
+    }
+    
+    fun showFunction(function: DbFunction, schema: Schema) {
+        currentTable = null
+        currentSchema = schema
+        
+        // Update info tab for function
+        updateFunctionInfoTab(function, schema)
+        
+        // Update SQL tab with function definition
+        updateFunctionSqlTab(function)
+        
+        // Clear other tabs
+        (columnsTable.model as DefaultTableModel).rowCount = 0
+        (indexesTable.model as DefaultTableModel).rowCount = 0
+        (constraintsTable.model as DefaultTableModel).rowCount = 0
+    }
+    
+    fun showSequence(sequence: Sequence, schema: Schema) {
+        currentTable = null
+        currentSchema = schema
+        
+        // Update info tab for sequence
+        updateSequenceInfoTab(sequence, schema)
+        
+        // Clear other tabs
+        (columnsTable.model as DefaultTableModel).rowCount = 0
+        (indexesTable.model as DefaultTableModel).rowCount = 0
+        (constraintsTable.model as DefaultTableModel).rowCount = 0
+        sqlTextArea.text = ""
+    }
+    
+    fun showTrigger(trigger: Trigger, schema: Schema) {
+        currentTable = null
+        currentSchema = schema
+        
+        // Update info tab for trigger
+        updateTriggerInfoTab(trigger, schema)
+        
+        // Clear other tabs
+        (columnsTable.model as DefaultTableModel).rowCount = 0
+        (indexesTable.model as DefaultTableModel).rowCount = 0
+        (constraintsTable.model as DefaultTableModel).rowCount = 0
+        sqlTextArea.text = ""
+    }
+    
     private fun updateInfoTab(table: Table, schema: Schema) {
         infoPanel.removeAll()
         
@@ -162,6 +223,10 @@ class DetailsPanel : JPanel(BorderLayout()) {
         
         if (table.constraints.isNotEmpty()) {
             info.append("<tr><td><b>${I18n.get("details.info.constraints")}:</b></td><td>${table.constraints.size}</td></tr>")
+        }
+        
+        if (table.triggers.isNotEmpty()) {
+            info.append("<tr><td><b>Triggers:</b></td><td>${table.triggers.size}</td></tr>")
         }
         
         if (table.rowCount != null) {
@@ -289,6 +354,172 @@ class DetailsPanel : JPanel(BorderLayout()) {
         val sql = SqlFormatter.formatCreateTable(table, schema)
         sqlTextArea.text = sql
         sqlTextArea.caretPosition = 0
+    }
+    
+    private fun updateViewInfoTab(view: View, schema: Schema) {
+        infoPanel.removeAll()
+        
+        val info = StringBuilder()
+        info.append("<html>")
+        info.append("<h3>${view.name}</h3>")
+        info.append("<table cellpadding='5'>")
+        
+        info.append("<tr><td><b>${I18n.get("details.info.schema")}:</b></td><td>${schema.name}</td></tr>")
+        
+        if (view.owner != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.owner")}:</b></td><td>${view.owner}</td></tr>")
+        }
+        
+        info.append("<tr><td><b>Type:</b></td><td>${if (view.isMaterialized) "Materialized View" else "View"}</td></tr>")
+        
+        if (view.comment != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.comment")}:</b></td><td>${view.comment}</td></tr>")
+        }
+        
+        if (view.dependencies.isNotEmpty()) {
+            val deps = view.dependencies.joinToString(", ") { "${it.schema}.${it.name} (${it.type.name})" }
+            info.append("<tr><td><b>Dependencies:</b></td><td>$deps</td></tr>")
+        }
+        
+        info.append("</table>")
+        info.append("</html>")
+        
+        val label = JLabel(info.toString())
+        label.verticalAlignment = SwingConstants.TOP
+        infoPanel.add(label)
+        infoPanel.revalidate()
+        infoPanel.repaint()
+    }
+    
+    private fun updateViewSqlTab(view: View) {
+        sqlTextArea.text = view.definition
+        sqlTextArea.caretPosition = 0
+    }
+    
+    private fun updateFunctionInfoTab(function: DbFunction, schema: Schema) {
+        infoPanel.removeAll()
+        
+        val info = StringBuilder()
+        info.append("<html>")
+        info.append("<h3>${function.name}</h3>")
+        info.append("<table cellpadding='5'>")
+        
+        info.append("<tr><td><b>${I18n.get("details.info.schema")}:</b></td><td>${schema.name}</td></tr>")
+        info.append("<tr><td><b>Signature:</b></td><td>${function.signature}</td></tr>")
+        info.append("<tr><td><b>Return Type:</b></td><td>${function.returnType}</td></tr>")
+        info.append("<tr><td><b>Language:</b></td><td>${function.language}</td></tr>")
+        
+        if (function.parameters.isNotEmpty()) {
+            val params = function.parameters.joinToString(", ") { param ->
+                val mode = param.mode?.name ?: "IN"
+                "${param.name}: ${param.dataType} ($mode)"
+            }
+            info.append("<tr><td><b>Parameters:</b></td><td>$params</td></tr>")
+        }
+        
+        info.append("<tr><td><b>Strict:</b></td><td>${if (function.isStrict) "Yes" else "No"}</td></tr>")
+        info.append("<tr><td><b>Volatile:</b></td><td>${if (function.isVolatile) "Yes" else "No"}</td></tr>")
+        info.append("<tr><td><b>Security Definer:</b></td><td>${if (function.securityDefiner) "Yes" else "No"}</td></tr>")
+        
+        if (function.comment != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.comment")}:</b></td><td>${function.comment}</td></tr>")
+        }
+        
+        info.append("</table>")
+        info.append("</html>")
+        
+        val label = JLabel(info.toString())
+        label.verticalAlignment = SwingConstants.TOP
+        infoPanel.add(label)
+        infoPanel.revalidate()
+        infoPanel.repaint()
+    }
+    
+    private fun updateFunctionSqlTab(function: DbFunction) {
+        val sql = function.body ?: "No body available"
+        sqlTextArea.text = sql
+        sqlTextArea.caretPosition = 0
+    }
+    
+    private fun updateSequenceInfoTab(sequence: Sequence, schema: Schema) {
+        infoPanel.removeAll()
+        
+        val info = StringBuilder()
+        info.append("<html>")
+        info.append("<h3>${sequence.name}</h3>")
+        info.append("<table cellpadding='5'>")
+        
+        info.append("<tr><td><b>${I18n.get("details.info.schema")}:</b></td><td>${schema.name}</td></tr>")
+        
+        if (sequence.owner != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.owner")}:</b></td><td>${sequence.owner}</td></tr>")
+        }
+        
+        if (sequence.currentValue != null) {
+            info.append("<tr><td><b>Current Value:</b></td><td>${sequence.currentValue}</td></tr>")
+        }
+        
+        info.append("<tr><td><b>Increment:</b></td><td>${sequence.increment}</td></tr>")
+        
+        if (sequence.minValue != null) {
+            info.append("<tr><td><b>Min Value:</b></td><td>${sequence.minValue}</td></tr>")
+        }
+        
+        if (sequence.maxValue != null) {
+            info.append("<tr><td><b>Max Value:</b></td><td>${sequence.maxValue}</td></tr>")
+        }
+        
+        if (sequence.startValue != null) {
+            info.append("<tr><td><b>Start Value:</b></td><td>${sequence.startValue}</td></tr>")
+        }
+        
+        if (sequence.comment != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.comment")}:</b></td><td>${sequence.comment}</td></tr>")
+        }
+        
+        info.append("</table>")
+        info.append("</html>")
+        
+        val label = JLabel(info.toString())
+        label.verticalAlignment = SwingConstants.TOP
+        infoPanel.add(label)
+        infoPanel.revalidate()
+        infoPanel.repaint()
+    }
+    
+    private fun updateTriggerInfoTab(trigger: Trigger, schema: Schema) {
+        infoPanel.removeAll()
+        
+        val info = StringBuilder()
+        info.append("<html>")
+        info.append("<h3>${trigger.name}</h3>")
+        info.append("<table cellpadding='5'>")
+        
+        info.append("<tr><td><b>${I18n.get("details.info.schema")}:</b></td><td>${schema.name}</td></tr>")
+        info.append("<tr><td><b>Table:</b></td><td>${trigger.tableName}</td></tr>")
+        
+        val events = trigger.events.joinToString(", ") { it.name }
+        info.append("<tr><td><b>Events:</b></td><td>$events</td></tr>")
+        
+        info.append("<tr><td><b>Timing:</b></td><td>${trigger.timing.name}</td></tr>")
+        info.append("<tr><td><b>Function:</b></td><td>${trigger.functionSchema}.${trigger.functionName}</td></tr>")
+        
+        if (trigger.condition != null) {
+            info.append("<tr><td><b>Condition:</b></td><td>${trigger.condition}</td></tr>")
+        }
+        
+        if (trigger.comment != null) {
+            info.append("<tr><td><b>${I18n.get("details.info.comment")}:</b></td><td>${trigger.comment}</td></tr>")
+        }
+        
+        info.append("</table>")
+        info.append("</html>")
+        
+        val label = JLabel(info.toString())
+        label.verticalAlignment = SwingConstants.TOP
+        infoPanel.add(label)
+        infoPanel.revalidate()
+        infoPanel.repaint()
     }
     
     fun showEmptyState() {

@@ -17,58 +17,57 @@ class TableAnalyzer(private val connection: DatabaseConnection) {
         DBDocGenLogger.debug("Analyzing tables in schema: $schemaName")
         
         return try {
-            val conn = connection.getConnection()
-            val tables = mutableListOf<Table>()
-            
-            val query = """
-                SELECT 
-                    t.table_name,
-                    t.table_schema,
-                    pg_get_userbyid(c.relowner) as owner,
-                    obj_description(c.oid, 'pg_class') as comment,
-                    pg_total_relation_size(c.oid) as total_size
-                FROM information_schema.tables t
-                JOIN pg_class c ON c.relname = t.table_name
-                JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema
-                WHERE t.table_schema = ?
-                  AND t.table_type = 'BASE TABLE'
-                ORDER BY t.table_name
-            """.trimIndent()
-            
-            val stmt = conn.prepareStatement(query)
-            stmt.setString(1, schemaName)
-            val rs = stmt.executeQuery()
-            
-            while (rs.next()) {
-                val tableName = rs.getString("table_name")
-                val owner = rs.getString("owner")
-                val comment = rs.getString("comment")
-                val totalSize = rs.getLong("total_size")
+            connection.getConnection().use { conn ->
+                val tables = mutableListOf<Table>()
                 
-                // Get row count (optional, can be slow for large tables)
-                val rowCount = getRowCount(conn, schemaName, tableName)
+                val query = """
+                    SELECT 
+                        t.table_name,
+                        t.table_schema,
+                        pg_get_userbyid(c.relowner) as owner,
+                        obj_description(c.oid, 'pg_class') as comment,
+                        pg_total_relation_size(c.oid) as total_size
+                    FROM information_schema.tables t
+                    JOIN pg_class c ON c.relname = t.table_name
+                    JOIN pg_namespace n ON n.oid = c.relnamespace AND n.nspname = t.table_schema
+                    WHERE t.table_schema = ?
+                      AND t.table_type = 'BASE TABLE'
+                    ORDER BY t.table_name
+                """.trimIndent()
                 
-                // Get inherited tables (PostgreSQL table inheritance)
-                val inheritedTables = getInheritedTables(conn, schemaName, tableName)
+                conn.prepareStatement(query).use { stmt ->
+                    stmt.setString(1, schemaName)
+                    stmt.executeQuery().use { rs ->
+                        while (rs.next()) {
+                            val tableName = rs.getString("table_name")
+                            val owner = rs.getString("owner")
+                            val comment = rs.getString("comment")
+                            val totalSize = rs.getLong("total_size")
+                            
+                            // Get row count (optional, can be slow for large tables)
+                            val rowCount = getRowCount(conn, schemaName, tableName)
+                            
+                            // Get inherited tables (PostgreSQL table inheritance)
+                            val inheritedTables = getInheritedTables(conn, schemaName, tableName)
+                            
+                            tables.add(
+                                Table(
+                                    name = tableName,
+                                    schema = schemaName,
+                                    owner = owner,
+                                    comment = comment,
+                                    rowCount = rowCount,
+                                    totalSize = totalSize,
+                                    inheritedTables = inheritedTables
+                                )
+                            )
+                        }
+                    }
+                }
                 
-                tables.add(
-                    Table(
-                        name = tableName,
-                        schema = schemaName,
-                        owner = owner,
-                        comment = comment,
-                        rowCount = rowCount,
-                        totalSize = totalSize,
-                        inheritedTables = inheritedTables
-                    )
-                )
+                DBDocGenLogger.info("Found ${tables.size} tables in schema $schemaName")
+                tables
             }
-            
-            rs.close()
-            stmt.close()
-            
-            DBDocGenLogger.info("Found ${tables.size} tables in schema $schemaName")
-            tables
         } catch (e: Exception) {
             val errorMsg = "Failed to analyze tables in schema $schemaName: ${e.message}"
             DBDocGenLogger.error(errorMsg, e)
@@ -89,20 +88,17 @@ class TableAnalyzer(private val connection: DatabaseConnection) {
                 WHERE n.nspname = ? AND c.relname = ?
             """.trimIndent()
             
-            val stmt = conn.prepareStatement(query)
-            stmt.setString(1, schemaName)
-            stmt.setString(2, tableName)
-            val rs = stmt.executeQuery()
-            
-            val count = if (rs.next()) {
-                rs.getLong("row_count")
-            } else {
-                null
+            conn.prepareStatement(query).use { stmt ->
+                stmt.setString(1, schemaName)
+                stmt.setString(2, tableName)
+                stmt.executeQuery().use { rs ->
+                    if (rs.next()) {
+                        rs.getLong("row_count")
+                    } else {
+                        null
+                    }
+                }
             }
-            
-            rs.close()
-            stmt.close()
-            count
         } catch (e: Exception) {
             DBDocGenLogger.warn("Failed to get row count for table $schemaName.$tableName", e)
             null
@@ -123,19 +119,17 @@ class TableAnalyzer(private val connection: DatabaseConnection) {
                 WHERE n.nspname = ? AND child.relname = ?
             """.trimIndent()
             
-            val stmt = conn.prepareStatement(query)
-            stmt.setString(1, schemaName)
-            stmt.setString(2, tableName)
-            val rs = stmt.executeQuery()
-            
-            val inherited = mutableListOf<String>()
-            while (rs.next()) {
-                inherited.add(rs.getString("inherited_table"))
+            conn.prepareStatement(query).use { stmt ->
+                stmt.setString(1, schemaName)
+                stmt.setString(2, tableName)
+                stmt.executeQuery().use { rs ->
+                    val inherited = mutableListOf<String>()
+                    while (rs.next()) {
+                        inherited.add(rs.getString("inherited_table"))
+                    }
+                    inherited
+                }
             }
-            
-            rs.close()
-            stmt.close()
-            inherited
         } catch (e: Exception) {
             DBDocGenLogger.warn("Failed to get inherited tables for $schemaName.$tableName", e)
             emptyList()

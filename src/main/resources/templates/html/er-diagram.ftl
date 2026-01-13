@@ -113,6 +113,31 @@
         
         .mermaid {
             text-align: center;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start;
+            width: 100%;
+        }
+        
+        .mermaid svg {
+            max-width: 100%;
+            height: auto;
+            display: block;
+            margin: 0 auto;
+        }
+        
+        /* Force more vertical layout for ER diagrams */
+        .mermaid svg {
+            /* Encourage vertical layout by constraining width */
+            max-width: 60%;
+            min-width: 400px;
+        }
+        
+        @media (max-width: 768px) {
+            .mermaid svg {
+                max-width: 100%;
+                min-width: auto;
+            }
         }
         
         /* Theme toggle */
@@ -187,7 +212,7 @@
                     ER Diagram
                 </#if>
             <#else>
-                <a href="../index.html">Home</a> / ER Diagram
+                <a href="index.html">Home</a> / ER Diagram
             </#if>
         </div>
         
@@ -207,7 +232,7 @@
         
         <div class="diagram-container" id="diagram-container">
             <div class="diagram-wrapper" id="diagram-wrapper">
-                <div class="mermaid" id="mermaid-diagram" data-diagram="${mermaidDiagram?html}">
+                <div class="mermaid" id="mermaid-diagram" data-diagram="${mermaidDiagram}">
 ${mermaidDiagram}
                 </div>
             </div>
@@ -293,6 +318,38 @@ ${mermaidDiagram}
         
         initMermaid();
         
+        // Function to adjust diagram layout for more vertical orientation
+        const adjustDiagramLayout = () => {
+            const mermaidEl = document.getElementById('mermaid-diagram');
+            if (mermaidEl) {
+                const svg = mermaidEl.querySelector('svg');
+                if (svg) {
+                    // Get current dimensions
+                    const currentWidth = svg.viewBox ? svg.viewBox.baseVal.width : svg.width.baseVal.value;
+                    const currentHeight = svg.viewBox ? svg.viewBox.baseVal.height : svg.height.baseVal.value;
+                    
+                    // If width is significantly larger than height, adjust to be more vertical
+                    if (currentWidth > currentHeight * 1.5) {
+                        // Constrain the SVG width to encourage vertical layout
+                        svg.style.maxWidth = '60%';
+                        svg.style.minWidth = '400px';
+                    }
+                }
+            }
+        };
+        
+        // Adjust layout after Mermaid renders
+        const observer = new MutationObserver(() => {
+            adjustDiagramLayout();
+        });
+        
+        const mermaidEl = document.getElementById('mermaid-diagram');
+        if (mermaidEl) {
+            observer.observe(mermaidEl, { childList: true, subtree: true });
+            // Also check after a delay to catch async rendering
+            setTimeout(adjustDiagramLayout, 1000);
+        }
+        
         // Update Mermaid theme when theme changes
         const themeToggle = document.getElementById('theme-toggle');
         if (themeToggle) {
@@ -317,6 +374,8 @@ ${mermaidDiagram}
                     if (definition) {
                         mermaid.render('mermaid-diagram-svg', definition).then(result => {
                             mermaidEl.innerHTML = result.svg;
+                            // Adjust layout after re-render
+                            setTimeout(adjustDiagramLayout, 100);
                         }).catch(err => {
                             console.error('Mermaid render error:', err);
                         });

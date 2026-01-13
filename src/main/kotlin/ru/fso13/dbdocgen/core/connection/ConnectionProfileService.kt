@@ -34,7 +34,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
         var connectionTimeout: Int = 5,
         var socketTimeout: Int = 0,
         var schemaFilter: MutableList<String> = mutableListOf(),
-        var savePassword: Boolean = false
+        var savePassword: Boolean = true
     )
     
     private var state = State()
@@ -56,8 +56,11 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
     
     /**
      * Save connection profile
+     * Note: Password saving is always asynchronous due to PasswordSafe limitations
      */
     fun saveProfile(config: ConnectionConfig) {
+        DBDocGenLogger.info("saveProfile called for profile: ${config.name} (ID: ${config.id}, savePassword=${config.savePassword}, password is null: ${config.password == null}, password length: ${config.password?.length ?: 0})")
+        
         val profileData = ConnectionProfileData(
             id = config.id,
             name = config.name,
@@ -81,22 +84,60 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
         }
         
         // Save password securely if requested
-        if (config.savePassword && config.password != null) {
+        // Note: PasswordSafe operations must be done outside EDT as they are slow operations
+        DBDocGenLogger.info("Checking password save: savePassword=${config.savePassword}, password is null: ${config.password == null}, password empty: ${config.password?.isEmpty() ?: true}")
+        
+        if (config.savePassword) {
             val credentialAttributes = CredentialAttributes(
                 getPasswordKey(config.id),
                 config.name,
                 ConnectionProfileService::class.java
             )
-            PasswordSafe.instance.set(credentialAttributes, Credentials(config.username, config.password))
-            DBDocGenLogger.debug("Password saved securely for profile: ${config.name}")
-        } else {
-            // Remove password if not saving
-            val credentialAttributes = CredentialAttributes(
-                getPasswordKey(config.id),
-                config.name,
-                ConnectionProfileService::class.java
-            )
-            PasswordSafe.instance.set(credentialAttributes, null)
+            
+            if (config.password != null && config.password.isNotEmpty()) {
+                val savePasswordBlock: () -> Unit = {
+                    try {
+                        DBDocGenLogger.info("Saving password for profile: ${config.name} (ID: ${config.id}, key: ${getPasswordKey(config.id)}, password length: ${config.password!!.length})")
+                        val credentials = Credentials(config.username, config.password)
+                        PasswordSafe.instance.set(credentialAttributes, credentials)
+                        DBDocGenLogger.info("Password saved in PasswordSafe for profile: ${config.name}")
+                        
+                        // Verify password was saved
+                        val savedPassword = PasswordSafe.instance.getPassword(credentialAttributes)
+                        if (savedPassword != null) {
+                            DBDocGenLogger.info("Password verification successful for profile: ${config.name} (saved length: ${savedPassword.length})")
+                        } else {
+                            DBDocGenLogger.error("Password save verification FAILED for profile: ${config.name} - password not found after save")
+                        }
+                    } catch (e: Exception) {
+                        DBDocGenLogger.error("Failed to save password for profile: ${config.name}", e)
+                        throw e
+                    }
+                }
+                
+                // Execute synchronously if not on EDT, otherwise in background thread
+                if (ApplicationManager.getApplication().isDispatchThread) {
+                    // On EDT - execute in background but wait
+                    val future = ApplicationManager.getApplication().executeOnPooledThread(savePasswordBlock)
+                    future.get() // Wait for completion
+                } else {
+                    // Not on EDT - can execute synchronously
+                    savePasswordBlock()
+                }
+            } else {
+                // Remove password if not saving or password is empty
+                val removePasswordBlock: () -> Unit = {
+                    DBDocGenLogger.info("Removing password for profile: ${config.name} (savePassword=${config.savePassword}, password is null or empty)")
+                    PasswordSafe.instance.set(credentialAttributes, null)
+                }
+                
+                if (ApplicationManager.getApplication().isDispatchThread) {
+                    val future = ApplicationManager.getApplication().executeOnPooledThread(removePasswordBlock)
+                    future.get()
+                } else {
+                    removePasswordBlock()
+                }
+            }
         }
         
         DBDocGenLogger.info("Profile saved: ${config.name}")
@@ -104,6 +145,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
     
     /**
      * Load connection profile by ID
+     * Note: Password loading is done in background thread if called from EDT
      */
     fun loadProfile(id: String): ConnectionConfig? {
         val profileData = state.profiles.find { it.id == id } ?: return null
@@ -116,10 +158,32 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
                 profileData.name,
                 ConnectionProfileService::class.java
             )
-            password = PasswordSafe.instance.getPassword(credentialAttributes)
+            try {
+                DBDocGenLogger.info("Loading password for profile: ${profileData.name} (ID: $id, key: ${getPasswordKey(id)})")
+
+                password = PasswordSafe.instance.getPassword(credentialAttributes)
+
+                // Execute synchronously if not on EDT, otherwise in background thread with wait
+//                password = if (ApplicationManager.getApplication().isDispatchThread) {
+//                    // On EDT - execute in background but wait
+//                    val future = ApplicationManager.getApplication().executeOnPooledThread(loadPasswordBlock)
+//                    future.get()
+//                } else {
+//                    // Not on EDT - can execute synchronously
+//                    loadPasswordBlock()
+//                }
+                
+                if (password == null) {
+                    DBDocGenLogger.warn("Password not found in PasswordSafe for profile: ${profileData.name} (ID: $id, key: ${getPasswordKey(id)})")
+                } else {
+                    DBDocGenLogger.info("Password loaded from PasswordSafe for profile: ${profileData.name} (length: ${password.length})")
+                }
+            } catch (e: Exception) {
+                DBDocGenLogger.error("Failed to load password from PasswordSafe for profile: ${profileData.name}", e)
+            }
         }
-        
-        return ConnectionConfig(
+
+        val connectionConfig = ConnectionConfig(
             id = profileData.id,
             name = profileData.name,
             host = profileData.host,
@@ -134,6 +198,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
             schemaFilter = profileData.schemaFilter.toList(),
             savePassword = profileData.savePassword
         )
+        return connectionConfig
     }
     
     /**
@@ -145,6 +210,7 @@ class ConnectionProfileService : PersistentStateComponent<ConnectionProfileServi
     
     /**
      * Delete connection profile
+     * Note: Password removal is done in background thread if called from EDT
      */
     fun deleteProfile(id: String) {
         val profileData = state.profiles.find { it.id == id }

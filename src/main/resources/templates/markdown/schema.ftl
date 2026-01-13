@@ -18,20 +18,20 @@ ${generateErDiagram(schema)}
 ## Tables
 
 <#if tables?has_content>
-| Table Name | Columns | <#if options.includeRowCounts>Rows</#if> | <#if options.includeSizes>Size</#if> | Description |
-|------------|---------|<#if options.includeRowCounts>------|</#if><#if options.includeSizes>------|</#if>-----------|
+| Table Name | Columns | <#if options.includeRowCounts>Rows</#if> <#if options.includeSizes>Size</#if> | Description |
+|------------|---------|<#if options.includeRowCounts>------</#if><#if options.includeSizes>------</#if>|-----------|
 <#list tables as table>
-| [${table.name}](tables/${table.name}.md) | ${table.columns?size} | <#if options.includeRowCounts && table.rowCount??>${table.rowCount}</#if> | <#if options.includeSizes && table.totalSize??>${(table.totalSize / 1024 / 1024)?string("0.##")} MB</#if> | ${table.comment!""} |
+| [${table.name}](tables/${table.name}.md) | ${table.columns?size} | <#if options.includeRowCounts && table.rowCount??>${table.rowCount}</#if><#if options.includeSizes && table.totalSize??>${(table.totalSize / 1024 / 1024)?string("0.##")} MB</#if> | ${table.comment!""} |
 </#list>
 </#if>
 
 <#if schema.views?has_content && options.includeViews>
 ## Views
 
-| View Name | Type | Description |
-|-----------|------|-------------|
+| View Name | Type | Columns | Description |
+|-----------|------|---------|-------------|
 <#list schema.views as view>
-| ${view.name} | <#if view.materialized>Materialized View<#else>View</#if> | ${view.comment!""} |
+| [${view.name}](views/${view.name}.md) | <#if view.materialized>Materialized View<#else>View</#if> | ${view.columns?size} | ${view.comment!""} |
 </#list>
 </#if>
 
