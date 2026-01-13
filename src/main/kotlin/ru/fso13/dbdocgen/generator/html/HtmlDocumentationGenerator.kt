@@ -415,12 +415,29 @@ class HtmlDocumentationGenerator : DocumentationGenerator {
         val jsDir = File(outputPath, "js")
         jsDir.mkdirs()
         
+        // Create css directory
+        val cssDir = File(outputPath, "css")
+        cssDir.mkdirs()
+        
         // Copy JavaScript files
-        val jsFiles = listOf("app.js", "dbml-viewer.js")
+        val jsFiles = listOf("app.js", "dbml-viewer.js", "dbml-diagram.min.js")
         jsFiles.forEach { jsFile ->
             val resource = HtmlDocumentationGenerator::class.java.getResourceAsStream("/templates/html/js/$jsFile")
             if (resource != null) {
                 val targetFile = File(jsDir, jsFile)
+                targetFile.outputStream().use { output ->
+                    resource.copyTo(output)
+                }
+                resource.close()
+            }
+        }
+        
+        // Copy CSS files
+        val cssFiles = listOf("dbml-diagram.css")
+        cssFiles.forEach { cssFile ->
+            val resource = HtmlDocumentationGenerator::class.java.getResourceAsStream("/templates/html/css/$cssFile")
+            if (resource != null) {
+                val targetFile = File(cssDir, cssFile)
                 targetFile.outputStream().use { output ->
                     resource.copyTo(output)
                 }

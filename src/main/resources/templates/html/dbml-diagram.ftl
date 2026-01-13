@@ -1,601 +1,522 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DBML Diagram<#if schema??>: ${schema.name}</#if><#if table??>: ${table.name}</#if> - ${database.databaseName}</title>
-    <style>
-        * {
-            margin: 0;
-            padding: 0;
-            box-sizing: border-box;
-        }
-        
-        body {
-            font-family: -apple-system, BlinkSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-            line-height: 1.6;
-            color: #333;
-            background: #f5f5f5;
-            overflow: hidden;
-        }
-        
-        .container {
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-        }
-        
-        .breadcrumb {
-            padding: 15px 20px;
-            background: white;
-            border-bottom: 1px solid #ddd;
-        }
-        
-        .breadcrumb a {
-            color: #667eea;
-            text-decoration: none;
-        }
-        
-        .breadcrumb a:hover {
-            text-decoration: underline;
-        }
-        
-        header {
-            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-            color: white;
-            padding: 20px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-        }
-        
-        h1 {
-            font-size: 1.5em;
-            margin-bottom: 5px;
-        }
-        
-        .diagram-container {
-            flex: 1;
-            overflow: auto;
-            background: #1a1a1a;
-            position: relative;
-        }
-        
-        body.dark-theme .diagram-container {
-            background: #1a1a1a;
-        }
-        
-        #dbml-diagram {
-            width: 100%;
-            height: calc(100vh - 200px);
-            min-height: 600px;
-            background: #1a1a1a;
-            border-radius: 8px;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            position: relative;
-            overflow: hidden;
-        }
-        
-        body.dark-theme #dbml-diagram {
-            background: #1a1a1a;
-        }
-        
-        #dbml-diagram canvas {
-            display: block;
-        }
-        
-        .dbml-controls {
-            position: absolute;
-            top: 10px;
-            right: 10px;
-            z-index: 100;
-            display: flex;
-            gap: 10px;
-        }
-        
-        .dbml-control-button {
-            background: white;
-            border: 1px solid #ddd;
-            border-radius: 4px;
-            padding: 8px 12px;
-            cursor: pointer;
-            font-size: 12px;
-            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
-            transition: all 0.2s;
-        }
-        
-        .dbml-control-button:hover {
-            background: #f0f0f0;
-            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
-        }
-        
-        .dbml-viewer {
-            display: flex;
-            flex-direction: column;
-            height: 100%;
-        }
-        
-        .dbml-tabs {
-            display: flex;
-            background: #f8f9fa;
-            border-bottom: 1px solid #ddd;
-            align-items: center;
-            justify-content: space-between;
-        }
-        
-        .dbml-tabs-left {
-            display: flex;
-        }
-        
-        .dbml-tab {
-            padding: 10px 20px;
-            cursor: pointer;
-            border: none;
-            background: transparent;
-            font-size: 14px;
-            color: #666;
-            border-bottom: 2px solid transparent;
-        }
-        
-        .dbml-tab.active {
-            color: #667eea;
-            border-bottom-color: #667eea;
-            background: white;
-        }
-        
-        .copy-button {
-            margin-right: 10px;
-            padding: 8px 16px;
-            background: #667eea;
-            color: white;
-            border: none;
-            border-radius: 4px;
-            cursor: pointer;
-            font-size: 13px;
-            font-weight: 500;
-            transition: all 0.3s;
-            display: none;
-        }
-        
-        .copy-button:hover {
-            background: #5568d3;
-        }
-        
-        .copy-button.active {
-            display: block;
-        }
-        
-        .copy-button.copied {
-            background: #28a745;
-        }
-        
-        body.dark-theme .copy-button {
-            background: #667eea;
-        }
-        
-        body.dark-theme .copy-button:hover {
-            background: #5568d3;
-        }
-        
-        body.dark-theme .copy-button.copied {
-            background: #28a745;
-        }
-        
-        .dbml-content {
-            flex: 1;
-            overflow: hidden;
-            position: relative;
-        }
-        
-        .dbml-code {
-            display: none;
-            padding: 20px;
-            background: #f8f9fa;
-            overflow: auto;
-            height: 100%;
-            font-family: 'Monaco', 'Courier New', monospace;
-            font-size: 13px;
-            white-space: pre;
-            color: #333;
-        }
-        
-        .dbml-code.active {
-            display: block;
-        }
-        
-        body.dark-theme .dbml-code {
-            background: #1a1a1a;
-            color: #e0e0e0;
-        }
-        
-        body.dark-theme .dbml-tabs {
-            background: #2d2d2d;
-            border-color: #4a4a4a;
-        }
-        
-        body.dark-theme .dbml-tab {
-            color: #999;
-        }
-        
-        body.dark-theme .dbml-tab.active {
-            color: #667eea;
-            background: #2d2d2d;
-        }
-        
-        /* Loading indicator */
-        .loading {
-            display: flex;
-            justify-content: center;
-            align-items: center;
-            height: 100%;
-            font-size: 18px;
-            color: #666;
-        }
-        
-        .loading::after {
-            content: '...';
-            animation: dots 1.5s steps(4, end) infinite;
-        }
-        
-        @keyframes dots {
-            0%, 20% { content: '.'; }
-            40% { content: '..'; }
-            60%, 100% { content: '...'; }
-        }
-        
-        /* Error message */
-        .error {
-            padding: 20px;
-            background: #fee;
-            border: 1px solid #fcc;
-            border-radius: 4px;
-            color: #c33;
-            margin: 20px;
-        }
-        
-        /* Theme toggle */
-        .theme-toggle-container {
-            position: fixed;
-            top: 20px;
-            right: 20px;
-            z-index: 1000;
-        }
-        
-        #theme-toggle {
-            background: white;
-            border: 2px solid #ddd;
-            border-radius: 50%;
-            width: 40px;
-            height: 40px;
-            font-size: 20px;
-            cursor: pointer;
-            box-shadow: 0 2px 8px rgba(0,0,0,0.1);
-            transition: all 0.3s;
-        }
-        
-        #theme-toggle:hover {
-            transform: scale(1.1);
-            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
-        }
-        
-        /* Dark theme */
-        body.dark-theme {
-            background: #1a1a1a;
-            color: #e0e0e0;
-        }
-        
-        body.dark-theme .breadcrumb,
-        body.dark-theme .diagram-container {
-            background: #2d2d2d;
-            border-color: #4a4a4a;
-        }
-        
-        body.dark-theme header {
-            background: linear-gradient(135deg, #4a5568 0%, #5a3d7a 100%);
-        }
-        
-        body.dark-theme #theme-toggle {
-            background: #2d2d2d;
-            border-color: #4a4a4a;
-            color: #e0e0e0;
-        }
-        
-        body.dark-theme #dbml-diagram {
-            background: #2d2d2d;
-        }
-    </style>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>DBML Diagram<#if schema??>: ${schema.name}</#if><#if table??>: ${table.name}</#if> - ${database.databaseName}</title>
+  <link rel="stylesheet" href="<#if table??>../../../../css/dbml-diagram.css<#elseif schema??>../../css/dbml-diagram.css<#else>css/dbml-diagram.css</#if>">
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      height: 100vh;
+      overflow: hidden;
+      background: #1a1a1a;
+      color: #e0e0e0;
+    }
+
+    .breadcrumb {
+      padding: 10px 20px;
+      background: #2d3748;
+      border-bottom: 1px solid #4a5568;
+      font-size: 13px;
+    }
+
+    .breadcrumb a {
+      color: #4299e1;
+      text-decoration: none;
+    }
+
+    .breadcrumb a:hover {
+      text-decoration: underline;
+    }
+
+    .container {
+      display: flex;
+      height: calc(100vh - 40px);
+    }
+
+    .editor-panel {
+      width: 400px;
+      background: #2d3748;
+      border-right: 1px solid #4a5568;
+      display: flex;
+      flex-direction: column;
+      resize: horizontal;
+      overflow: hidden;
+      min-width: 300px;
+      max-width: 60%;
+      transition: width 0.3s ease;
+    }
+
+    .editor-panel.collapsed {
+      width: 40px;
+      min-width: 40px;
+      max-width: 40px;
+      resize: none;
+    }
+
+    .editor-panel.collapsed .editor-wrapper,
+    .editor-panel.collapsed .editor-header h2,
+    .editor-panel.collapsed .editor-controls button:not(#editor-collapse-btn),
+    .editor-panel.collapsed .status-bar {
+      display: none;
+    }
+
+    .editor-panel.collapsed .editor-header {
+      justify-content: center;
+      padding: 15px 10px;
+    }
+
+    .editor-panel.collapsed .editor-controls {
+      justify-content: center;
+    }
+
+    .editor-panel.collapsed #editor-collapse-btn {
+      display: block;
+    }
+
+    .editor-header {
+      padding: 15px;
+      background: #1a202c;
+      border-bottom: 1px solid #4a5568;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .editor-header h2 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #e0e0e0;
+    }
+
+    .editor-controls {
+      display: flex;
+      gap: 8px;
+    }
+
+    .btn {
+      padding: 6px 12px;
+      background: #4299e1;
+      color: white;
+      border: none;
+      border-radius: 4px;
+      cursor: pointer;
+      font-size: 12px;
+      transition: background 0.2s;
+    }
+
+    .btn:hover {
+      background: #3182ce;
+    }
+
+    .btn-secondary {
+      background: #4a5568;
+    }
+
+    .btn-secondary:hover {
+      background: #718096;
+    }
+
+    .editor-wrapper {
+      flex: 1;
+      position: relative;
+      overflow: hidden;
+    }
+
+    #dbml-editor {
+      width: 100%;
+      height: 100%;
+      padding: 15px;
+      background: #1a202c;
+      color: #e0e0e0;
+      border: none;
+      font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', 'Consolas', monospace;
+      font-size: 13px;
+      line-height: 1.6;
+      resize: none;
+      outline: none;
+      tab-size: 2;
+      white-space: pre;
+      overflow-wrap: normal;
+      overflow-x: auto;
+    }
+
+    #dbml-editor::placeholder {
+      color: #718096;
+    }
+
+    .diagram-panel {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      background: #1a1a1a;
+      overflow: hidden;
+    }
+
+    .diagram-header {
+      padding: 15px 20px;
+      background: #2d3748;
+      border-bottom: 1px solid #4a5568;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .diagram-header h2 {
+      font-size: 16px;
+      font-weight: 600;
+      color: #e0e0e0;
+    }
+
+    .diagram-controls {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .diagram-controls select {
+      padding: 6px 10px;
+      background: #4a5568;
+      color: white;
+      border: 1px solid #718096;
+      border-radius: 4px;
+      font-size: 12px;
+      cursor: pointer;
+    }
+
+    #diagram-container {
+      flex: 1;
+      width: 100%;
+      border: none;
+      background: #1a1a1a;
+    }
+
+    .error-message {
+      position: absolute;
+      bottom: 10px;
+      left: 10px;
+      right: 10px;
+      padding: 10px;
+      background: #e53e3e;
+      color: white;
+      border-radius: 4px;
+      font-size: 12px;
+      display: none;
+      z-index: 1000;
+    }
+
+    .error-message.show {
+      display: block;
+    }
+
+    .status-bar {
+      padding: 8px 15px;
+      background: #1a202c;
+      border-top: 1px solid #4a5568;
+      font-size: 11px;
+      color: #a0aec0;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    @media (max-width: 768px) {
+      .container {
+        flex-direction: column;
+      }
+
+      .editor-panel {
+        width: 100%;
+        height: 40vh;
+        border-right: none;
+        border-bottom: 1px solid #4a5568;
+        resize: vertical;
+      }
+    }
+  </style>
 </head>
-<body class="light-theme">
-    <div class="theme-toggle-container">
-        <button id="theme-toggle" title="Switch to dark theme">🌙</button>
-    </div>
-    
-    <div class="container">
-        <div class="breadcrumb">
-            <#if schema??>
-                <#if table??>
-                    <a href="../../../../index.html">Home</a> / 
-                    <a href="../../schema.html">Schema: ${schema.name}</a> / 
-                    <a href="../${table.name}.html">Table: ${table.name}</a> / 
-                    DBML Diagram
-                <#else>
-                    <a href="../../index.html">Home</a> / 
-                    <a href="schema.html">Schema: ${schema.name}</a> / 
-                    DBML Diagram
-                </#if>
-            <#else>
-                <a href="index.html">Home</a> / DBML Diagram
-            </#if>
-        </div>
-        
-        <header>
-            <h1>Database Diagram (DBML)<#if schema??>: ${schema.name}</#if><#if table??>: ${table.name}</#if></h1>
-        </header>
-        
-        <div class="diagram-container" id="diagram-container">
-            <div class="dbml-viewer">
-                <div class="dbml-tabs">
-                    <div class="dbml-tabs-left">
-                        <button class="dbml-tab active" data-tab="diagram">Diagram</button>
-                        <button class="dbml-tab" data-tab="code">DBML Code</button>
-                    </div>
-                    <button class="copy-button" id="copy-button" title="Copy DBML code to clipboard">Copy</button>
-                </div>
-                <div class="dbml-content">
-                    <div id="dbml-diagram" class="loading">
-                        <div class="dbml-controls">
-                            <button class="dbml-control-button" id="reset-view-btn" title="Reset view">Reset View</button>
-                        </div>
-                        Loading diagram...
-                    </div>
-                    <div class="dbml-code" id="dbml-code"><pre></pre></div>
-                </div>
-            </div>
-        </div>
-    </div>
-    
-    <!-- Store DBML content in a script tag with proper escaping -->
-    <script type="text/plain" id="dbml-content-raw">${dbmlContent?no_esc}</script>
-    
-    <#if dbmlViewerScript??>
-    <!-- DBML Viewer Script -->
-    <script>
-console.log('Starting DbmlViewer script execution...');
-try {
-${dbmlViewerScript?no_esc}
-console.log('DbmlViewer script executed successfully');
-console.log('window.DbmlViewer after script:', typeof window.DbmlViewer);
-if (typeof window.DbmlViewer === 'undefined') {
-    console.error('ERROR: window.DbmlViewer is still undefined after script execution!');
-}
-} catch (e) {
-console.error('Error executing DbmlViewer script:', e);
-console.error('Error stack:', e.stack);
-}
-console.log('DbmlViewer script block finished');
-    </script>
+<body>
+  <div class="breadcrumb">
+    <#if schema??>
+      <#if table??>
+        <a href="../../../../index.html">Home</a> / 
+        <a href="../../schema.html">Schema: ${schema.name}</a> / 
+        <a href="../${table.name}.html">Table: ${table.name}</a> / 
+        DBML Diagram
+      <#elseif schema??>
+        <a href="../../index.html">Home</a> / 
+        <a href="schema.html">Schema: ${schema.name}</a> / 
+        DBML Diagram
+      </#if>
     <#else>
-    <script>
-    console.error('ERROR: dbmlViewerScript is not defined in template!');
-    </script>
+      <a href="index.html">Home</a> / DBML Diagram
     </#if>
-    
-    <script>
-        // DBML content - read from script tag to avoid escaping issues
-        console.log('Initialization script starting, window.DbmlViewer:', typeof window.DbmlViewer);
-        const dbmlContentRawEl = document.getElementById('dbml-content-raw');
-        if (!dbmlContentRawEl) {
-            console.error('dbml-content-raw element not found');
-        }
-        
-        let dbmlContentRaw = dbmlContentRawEl ? dbmlContentRawEl.textContent : '';
-        console.log('Raw DBML content length:', dbmlContentRaw.length);
-        
-        // Decode HTML entities to normal characters (&quot; -> ", &amp; -> &, etc.)
-        function decodeHtmlEntities(text) {
-            const textarea = document.createElement('textarea');
-            textarea.innerHTML = text;
-            return textarea.value;
-        }
-        
-        const dbmlContent = decodeHtmlEntities(dbmlContentRaw);
-        console.log('Decoded DBML content length:', dbmlContent.length);
-        
-        // Initialize DBML diagram with custom viewer
-        let dbmlViewer = null;
-        
-        function initDbmlDiagram() {
-            const diagramEl = document.getElementById('dbml-diagram');
-            const codeEl = document.getElementById('dbml-code');
-            
-            if (!codeEl) {
-                console.error('dbml-code element not found');
-                return;
+  </div>
+
+  <div class="container">
+    <!-- Панель редактора -->
+    <div class="editor-panel">
+      <div class="editor-header">
+        <h2>DBML Editor</h2>
+        <div class="editor-controls">
+          <button class="btn btn-secondary" onclick="formatCode()">Format</button>
+          <button class="btn btn-secondary" onclick="clearEditor()">Clear</button>
+          <button class="btn btn-secondary" id="editor-collapse-btn" onclick="toggleEditorCollapse()" title="Свернуть редактор">◄</button>
+        </div>
+      </div>
+      <div class="editor-wrapper">
+        <textarea id="dbml-editor" placeholder="Enter your DBML code here..."></textarea>
+        <div class="error-message" id="error-message"></div>
+      </div>
+      <div class="status-bar">
+        <span id="status-text">Ready</span>
+        <span id="line-count">Lines: 0</span>
+      </div>
+    </div>
+
+    <!-- Панель диаграммы -->
+    <div class="diagram-panel">
+      <div class="diagram-header">
+        <h2>Diagram</h2>
+        <div class="diagram-controls">
+          <select id="theme-select" onchange="changeTheme()">
+            <option value="light">Light</option>
+            <option value="dark" selected>Dark</option>
+          </select>
+          <select id="line-style" onchange="changeLineStyle()">
+            <option value="straight">Straight</option>
+            <option value="curved">Curved</option>
+            <option value="orthogonal" selected>Orthogonal</option>
+          </select>
+          <button class="btn" onclick="if (diagram) diagram.zoomIn()">Zoom In</button>
+          <button class="btn" onclick="if (diagram) diagram.zoomOut()">Zoom Out</button>
+          <button class="btn" onclick="if (diagram) diagram.resetView()">Reset</button>
+          <button class="btn" onclick="if (diagram) diagram.exportAsSVG()">Export SVG</button>
+          <button class="btn" onclick="if (diagram) diagram.exportAsPNG()">Export PNG</button>
+        </div>
+      </div>
+      <div id="diagram-container"></div>
+    </div>
+  </div>
+
+  <script src="<#if table??>../../../../js/dbml-diagram.min.js<#elseif schema??>../../js/dbml-diagram.min.js<#else>js/dbml-diagram.min.js</#if>"></script>
+  
+  <!-- Store DBML content in a script tag with proper escaping -->
+  <script type="text/plain" id="dbml-content-raw"><#outputformat "plainText">${dbmlContent}</#outputformat></script>
+  
+  <script>
+    <#noparse>
+    // Store DBML content from template - read from script tag to avoid escaping issues
+    const dbmlContentRawEl = document.getElementById('dbml-content-raw');
+    const defaultDBML = dbmlContentRawEl ? dbmlContentRawEl.textContent : '';
+
+    const editor = document.getElementById('dbml-editor');
+    const errorMessage = document.getElementById('error-message');
+    const statusText = document.getElementById('status-text');
+    const lineCount = document.getElementById('line-count');
+    let diagram = null;
+    let updateTimeout = null;
+
+    // Инициализация редактора
+    if (editor && defaultDBML) {
+      editor.value = defaultDBML;
+      updateLineCount();
+    } else {
+      console.error('Editor not found or DBML content is empty');
+      if (editor) {
+        editor.value = '';
+      }
+    }
+
+    // Инициализация диаграммы
+    function initDiagram() {
+      // Проверка наличия библиотеки
+      const DBMLDiagramClass = window.DBMLDiagram?.DBMLDiagram || window.DBMLDiagram;
+      if (!DBMLDiagramClass) {
+        showError('DBML Diagram library not loaded. Please check console for details.');
+        statusText.textContent = 'Error: Library not loaded';
+        return;
+      }
+
+      if (diagram) {
+        diagram.updateCode(editor.value);
+      } else {
+        try {
+          diagram = new DBMLDiagramClass({
+            container: '#diagram-container',
+            dbmlCode: editor.value,
+            theme: 'dark',
+            layout: 'auto',
+            tableWidth: 280,
+            tableSpacing: 150,
+            lineStyle: 'orthogonal',
+            showGrid: false,
+            showNavigation: true,
+            colors: {
+              tableHeader: '#4a5568',
+              tableBody: '#2d3748',
+              primaryKey: '#f56565',
+              foreignKey: '#4299e1'
             }
-            
-            const preEl = codeEl.querySelector('pre');
-            if (!preEl) {
-                console.error('pre element not found in dbml-code');
-                return;
-            }
-            
-            // Show DBML code
-            console.log('Setting DBML code, length:', dbmlContent.length);
-            preEl.textContent = dbmlContent;
-            
-            try {
-                // Debug: check if DbmlViewer is available
-                console.log('Checking DbmlViewer availability...');
-                console.log('typeof DbmlViewer:', typeof DbmlViewer);
-                console.log('window.DbmlViewer:', window.DbmlViewer);
-                
-                if (typeof DbmlViewer === 'undefined' && typeof window.DbmlViewer === 'undefined') {
-                    throw new Error('DbmlViewer library not loaded. Check console for details.');
-                }
-                
-                // Use window.DbmlViewer if DbmlViewer is not directly available
-                const ViewerClass = typeof DbmlViewer !== 'undefined' ? DbmlViewer : window.DbmlViewer;
-                
-                // Remove loading class and text - viewer will handle it
-                diagramEl.classList.remove('loading');
-                
-                // Initialize viewer
-                dbmlViewer = new ViewerClass('dbml-diagram', dbmlContent);
-                
-                // Setup reset view button
-                const resetBtn = document.getElementById('reset-view-btn');
-                if (resetBtn) {
-                    resetBtn.addEventListener('click', () => {
-                        if (dbmlViewer) {
-                            dbmlViewer.resetView();
-                        }
-                    });
-                }
-                
-            } catch (error) {
-                console.error('DBML diagram error:', error);
-                diagramEl.className = 'error';
-                diagramEl.innerHTML = '<div style="padding: 40px; text-align: center; color: #c33;"><strong>Error rendering DBML diagram:</strong><br>' + 
-                    error.message + 
-                    '<br><br>You can view the DBML code in the "DBML Code" tab and copy it to <a href="https://dbdiagram.io" target="_blank">dbdiagram.io</a> for visualization.</div>';
-            }
+          });
+          window.diagram = diagram;
+        } catch (error) {
+          console.error('Error initializing diagram:', error);
+          showError('Failed to initialize diagram: ' + error.message);
+          statusText.textContent = 'Error';
         }
-        
-        // Tab switching
-        const copyButton = document.getElementById('copy-button');
-        document.querySelectorAll('.dbml-tab').forEach(tab => {
-            tab.addEventListener('click', () => {
-                const tabName = tab.dataset.tab;
-                document.querySelectorAll('.dbml-tab').forEach(t => t.classList.remove('active'));
-                document.querySelectorAll('.dbml-code').forEach(c => c.classList.remove('active'));
-                tab.classList.add('active');
-                
-                if (tabName === 'code') {
-                    document.getElementById('dbml-code').classList.add('active');
-                    document.getElementById('dbml-diagram').style.display = 'none';
-                    copyButton.classList.add('active');
-                    // Pause rendering when code tab is active
-                    if (dbmlViewer && dbmlViewer.animationFrame) {
-                        cancelAnimationFrame(dbmlViewer.animationFrame);
-                    }
-                } else {
-                    document.getElementById('dbml-code').classList.remove('active');
-                    document.getElementById('dbml-diagram').style.display = 'block';
-                    copyButton.classList.remove('active');
-                    // Resume rendering when diagram tab is active
-                    if (dbmlViewer) {
-                        dbmlViewer.render();
-                    }
-                }
-            });
-        });
-        
-        // Copy to clipboard functionality
-        copyButton.addEventListener('click', async () => {
-            try {
-                await navigator.clipboard.writeText(dbmlContent);
-                
-                // Visual feedback
-                const originalText = copyButton.textContent;
-                copyButton.textContent = 'Copied!';
-                copyButton.classList.add('copied');
-                
-                // Reset after 2 seconds
-                setTimeout(() => {
-                    copyButton.textContent = originalText;
-                    copyButton.classList.remove('copied');
-                }, 2000);
-            } catch (err) {
-                // Fallback for older browsers
-                const textArea = document.createElement('textarea');
-                textArea.value = dbmlContent;
-                textArea.style.position = 'fixed';
-                textArea.style.left = '-999999px';
-                document.body.appendChild(textArea);
-                textArea.select();
-                
-                try {
-                    document.execCommand('copy');
-                    const originalText = copyButton.textContent;
-                    copyButton.textContent = 'Copied!';
-                    copyButton.classList.add('copied');
-                    setTimeout(() => {
-                        copyButton.textContent = originalText;
-                        copyButton.classList.remove('copied');
-                    }, 2000);
-                } catch (fallbackErr) {
-                    console.error('Failed to copy:', fallbackErr);
-                    alert('Failed to copy to clipboard. Please select and copy manually.');
-                } finally {
-                    document.body.removeChild(textArea);
-                }
-            }
-        });
-        
-        // Initialize diagram when DOM is ready
-        function initializeWhenReady() {
-            console.log('initializeWhenReady called');
-            console.log('window.DbmlViewer:', typeof window.DbmlViewer);
-            console.log('DbmlViewer:', typeof DbmlViewer);
-            
-            // Check if DbmlViewer is available
-            if (typeof window.DbmlViewer !== 'undefined' || typeof DbmlViewer !== 'undefined') {
-                console.log('DbmlViewer found, initializing...');
-                initDbmlDiagram();
-            } else {
-                console.log('DbmlViewer not found, retrying...');
-                // Wait a bit more if not ready yet, but limit retries
-                const retryCount = window.dbmlInitRetryCount || 0;
-                if (retryCount < 50) { // Max 5 seconds
-                    window.dbmlInitRetryCount = retryCount + 1;
-                    setTimeout(initializeWhenReady, 100);
-                } else {
-                    console.error('DbmlViewer failed to load after multiple retries');
-                    const diagramEl = document.getElementById('dbml-diagram');
-                    if (diagramEl) {
-                        diagramEl.className = 'error';
-                        diagramEl.innerHTML = '<div style="padding: 40px; text-align: center; color: #c33;"><strong>Error:</strong> DbmlViewer library failed to load.<br>Please check the browser console for details.</div>';
-                    }
-                }
-            }
+      }
+    }
+
+    // Обновление диаграммы при изменении кода
+    editor.addEventListener('input', () => {
+      updateLineCount();
+      statusText.textContent = 'Typing...';
+      hideError();
+
+      // Debounce обновления диаграммы
+      clearTimeout(updateTimeout);
+      updateTimeout = setTimeout(() => {
+        try {
+          initDiagram();
+          statusText.textContent = 'Ready';
+        } catch (error) {
+          showError(error.message);
+          statusText.textContent = 'Error';
         }
-        
-        // Initialize immediately if DOM is ready, otherwise wait
-        if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => {
-                console.log('DOMContentLoaded fired');
-                initializeWhenReady();
-            });
-        } else {
-            // DOM already loaded
-            console.log('DOM already loaded, initializing immediately');
-            initializeWhenReady();
+      }, 500);
+    });
+
+    // Обновление счетчика строк
+    function updateLineCount() {
+      if (editor && lineCount) {
+        const lines = editor.value.split('\n').length;
+        lineCount.textContent = `Lines: ${lines}`;
+      }
+    }
+
+    // Показ ошибки
+    function showError(message) {
+      errorMessage.textContent = `Error: ${message}`;
+      errorMessage.classList.add('show');
+      setTimeout(() => {
+        errorMessage.classList.remove('show');
+      }, 5000);
+    }
+
+    // Скрытие ошибки
+    function hideError() {
+      errorMessage.classList.remove('show');
+    }
+
+    // Форматирование кода (простое)
+    window.formatCode = function() {
+      const code = editor.value;
+      // Простое форматирование - добавляем отступы
+      const lines = code.split('\n');
+      let indent = 0;
+      const formatted = lines.map(line => {
+        const trimmed = line.trim();
+        if (!trimmed) return '';
+
+        if (trimmed.includes('}')) {
+          indent = Math.max(0, indent - 1);
         }
-        
-        // Theme management
-        const savedTheme = localStorage.getItem('dbdocgen-theme') || 'light';
-        if (savedTheme === 'dark') {
-            document.body.classList.add('dark-theme');
-            document.body.classList.remove('light-theme');
-            document.getElementById('theme-toggle').innerHTML = '☀️';
+
+        const formattedLine = '  '.repeat(indent) + trimmed;
+
+        if (trimmed.includes('{') && !trimmed.includes('}')) {
+          indent++;
         }
-        
-        const themeToggle = document.getElementById('theme-toggle');
-        themeToggle.addEventListener('click', () => {
-            const currentTheme = document.body.classList.contains('dark-theme') ? 'dark' : 'light';
-            const newTheme = currentTheme === 'light' ? 'dark' : 'light';
-            
-            if (newTheme === 'dark') {
-                document.body.classList.add('dark-theme');
-                document.body.classList.remove('light-theme');
-            } else {
-                document.body.classList.add('light-theme');
-                document.body.classList.remove('dark-theme');
-            }
-            localStorage.setItem('dbdocgen-theme', newTheme);
-            
-            themeToggle.innerHTML = newTheme === 'dark' ? '☀️' : '🌙';
-            const themeText = newTheme === 'dark' ? 'light' : 'dark';
-            themeToggle.setAttribute('title', 'Switch to ' + themeText + ' theme');
-        });
-    </script>
+
+        return formattedLine;
+      }).join('\n');
+
+      editor.value = formatted;
+      updateLineCount();
+      editor.dispatchEvent(new Event('input'));
+    };
+
+    // Очистка редактора
+    window.clearEditor = function() {
+      if (confirm('Clear editor? This action cannot be undone.')) {
+        editor.value = '';
+        updateLineCount();
+        editor.dispatchEvent(new Event('input'));
+      }
+    };
+
+    // Смена темы
+    window.changeTheme = function() {
+      const theme = document.getElementById('theme-select').value;
+      if (diagram) {
+        diagram.changeTheme(theme);
+      }
+    };
+
+    // Смена стиля линий
+    window.changeLineStyle = function() {
+      const style = document.getElementById('line-style').value;
+      if (diagram) {
+        diagram.renderer.updateConfig({ lineStyle: style });
+        if (diagram.parsedData) {
+          diagram.renderer.render(diagram.parsedData);
+          diagram.interaction.reinit();
+        }
+      }
+    };
+
+    // Инициализация при загрузке
+    function initializeWhenReady() {
+      if (typeof window.DBMLDiagram !== 'undefined') {
+        initDiagram();
+      } else {
+        // Retry after a short delay
+        setTimeout(initializeWhenReady, 100);
+      }
+    }
+
+    // Wait for DOM and library to be ready
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', initializeWhenReady);
+    } else {
+      initializeWhenReady();
+    }
+
+    // Поддержка Tab в редакторе
+    editor.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const start = editor.selectionStart;
+        const end = editor.selectionEnd;
+        editor.value = editor.value.substring(0, start) + '  ' + editor.value.substring(end);
+        editor.selectionStart = editor.selectionEnd = start + 2;
+      }
+    });
+
+    // Сворачивание редактора
+    let editorCollapsed = false;
+    window.toggleEditorCollapse = function() {
+      const editorPanel = document.querySelector('.editor-panel');
+      const collapseBtn = document.getElementById('editor-collapse-btn');
+      
+      if (!editorPanel) return;
+      
+      editorCollapsed = !editorCollapsed;
+      editorPanel.classList.toggle('collapsed', editorCollapsed);
+      
+      if (collapseBtn) {
+        collapseBtn.innerHTML = editorCollapsed ? '►' : '◄';
+        collapseBtn.title = editorCollapsed ? 'Развернуть редактор' : 'Свернуть редактор';
+      }
+    };
+    </#noparse>
+  </script>
 </body>
 </html>
