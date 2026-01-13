@@ -13,14 +13,27 @@
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
     <description><![CDATA[
-    Database Documentation Generator plugin for IntelliJ IDEA.<br>
-    Connect to databases, analyze their structure, and generate documentation in various formats (HTML, Markdown, PDF).<br>
-    Features:<br>
-    - Database structure analysis<br>
-    - ER diagrams generation<br>
-    - Multiple export formats<br>
-    - Schema comparison<br>
-    <em>PostgreSQL 10+ supported</em>
+    <b>Database Documentation Generator</b> - мощный инструмент для автоматизации документирования схем баз данных PostgreSQL.<br><br>
+    
+    <b>Основные возможности:</b><br>
+    • Подключение к PostgreSQL базам данных с управлением профилями подключений<br>
+    • Полный анализ структуры БД: схемы, таблицы, колонки, индексы, ограничения, представления, функции, триггеры, последовательности, роли<br>
+    • Генерация документации в форматах: HTML, Markdown, PDF<br>
+    • ER-диаграммы в форматах PlantUML и Mermaid с экспортом в PNG, SVG, PDF<br>
+    • DBML-диаграммы с редактором кода<br>
+    • Диаграммы зависимостей и граф вызовов функций<br>
+    • Экспорт DDL скриптов с поддержкой экспорта данных<br>
+    • Отчеты и статистика по БД: выявление проблем, анализ именования<br>
+    • Кэширование метаданных для улучшения производительности<br>
+    • Интерактивный Tool Window с деревом объектов и панелью деталей<br>
+    • Поддержка светлой и темной темы в HTML документации<br><br>
+    
+    <b>Новое в версии 0.2.7:</b><br>
+    • Отчеты и статистика по базе данных<br>
+    • Выявление проблем в структуре БД<br>
+    • Анализ согласованности именования<br><br>
+    
+    <em>Требования: PostgreSQL 10+, IntelliJ IDEA 2024.2+</em>
   ]]></description>
 
     <!-- Product and plugin compatibility requirements.
