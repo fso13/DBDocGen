@@ -13,27 +13,26 @@
     <!-- Description of the plugin displayed on the Plugin Page and IDE Plugin Manager.
          Guidelines: https://plugins.jetbrains.com/docs/marketplace/plugin-overview-page.html#plugin-description -->
     <description><![CDATA[
-    <b>Database Documentation Generator</b> - мощный инструмент для автоматизации документирования схем баз данных PostgreSQL.<br><br>
+    Database Documentation Generator (DBDocGen) is a powerful tool for automating PostgreSQL database schema documentation. Connect to databases, analyze their structure, and generate comprehensive documentation in multiple formats.<br><br>
     
-    <b>Основные возможности:</b><br>
-    • Подключение к PostgreSQL базам данных с управлением профилями подключений<br>
-    • Полный анализ структуры БД: схемы, таблицы, колонки, индексы, ограничения, представления, функции, триггеры, последовательности, роли<br>
-    • Генерация документации в форматах: HTML, Markdown, PDF<br>
-    • ER-диаграммы в форматах PlantUML и Mermaid с экспортом в PNG, SVG, PDF<br>
-    • DBML-диаграммы с редактором кода<br>
-    • Диаграммы зависимостей и граф вызовов функций<br>
-    • Экспорт DDL скриптов с поддержкой экспорта данных<br>
-    • Отчеты и статистика по БД: выявление проблем, анализ именования<br>
-    • Кэширование метаданных для улучшения производительности<br>
-    • Интерактивный Tool Window с деревом объектов и панелью деталей<br>
-    • Поддержка светлой и темной темы в HTML документации<br><br>
+    <b>Key Features:</b><br>
+    • Connect to PostgreSQL databases with connection profile management<br>
+    • Complete database structure analysis: schemas, tables, columns, indexes, constraints, views, functions, triggers, sequences, roles<br>
+    • Generate documentation in HTML, Markdown, and PDF formats<br>
+    • ER diagrams in PlantUML and Mermaid formats with PNG, SVG, PDF export<br>
+    • Dependency diagrams and function call graphs<br>
+    • DDL script export with data export support<br>
+    • Database reports and statistics: problem detection, naming convention analysis<br>
+    • Metadata caching for improved performance<br>
+    • Interactive Tool Window with object tree and details panel<br>
+    • Light and dark theme support in HTML documentation<br><br>
     
-    <b>Новое в версии 0.2.7:</b><br>
-    • Отчеты и статистика по базе данных<br>
-    • Выявление проблем в структуре БД<br>
-    • Анализ согласованности именования<br><br>
+    <b>What's New in Version 0.2.7:</b><br>
+    • Database reports and statistics<br>
+    • Problem detection in database structure<br>
+    • Naming convention analysis<br><br>
     
-    <em>Требования: PostgreSQL 10+, IntelliJ IDEA 2024.2+</em>
+    <em>Requirements: PostgreSQL 10+, IntelliJ IDEA 2024.2+</em>
   ]]></description>
 
     <!-- Product and plugin compatibility requirements.
