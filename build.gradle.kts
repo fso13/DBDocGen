@@ -47,6 +47,10 @@ dependencies {
     
     // Kotlinx Serialization (optional, for additional serialization support)
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2")
+    
+    // Apache POI for Excel export
+    implementation("org.apache.poi:poi:5.2.5")
+    implementation("org.apache.poi:poi-ooxml:5.2.5")
 }
 
 intellijPlatform {

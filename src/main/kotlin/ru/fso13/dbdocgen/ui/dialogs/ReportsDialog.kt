@@ -10,12 +10,15 @@ import ru.fso13.dbdocgen.core.reports.IssueSeverity
 import ru.fso13.dbdocgen.core.reports.IssueCategory
 import ru.fso13.dbdocgen.core.reports.NamingConventionAnalysis
 import ru.fso13.dbdocgen.core.reports.NamingIssue
+import ru.fso13.dbdocgen.core.reports.ReportExporter
 import java.awt.BorderLayout
 import java.awt.Color
 import java.awt.Component
 import java.awt.Dimension
 import java.awt.Font
+import java.io.File
 import javax.swing.*
+import javax.swing.filechooser.FileNameExtensionFilter
 import javax.swing.table.DefaultTableCellRenderer
 import javax.swing.table.DefaultTableModel
 
@@ -450,6 +453,82 @@ class ReportsDialog(
     }
     
     override fun createActions(): Array<Action> {
-        return arrayOf(okAction)
+        val exportAction = object : DialogWrapperAction("Export Report") {
+            override fun doAction(e: java.awt.event.ActionEvent?) {
+                exportReport()
+            }
+        }
+        return arrayOf(exportAction, okAction)
+    }
+    
+    private fun exportReport() {
+        if (statistics == null || namingAnalysis == null) {
+            JOptionPane.showMessageDialog(
+                null,
+                "Reports are not generated yet. Please wait for reports to be generated.",
+                "Error",
+                JOptionPane.ERROR_MESSAGE
+            )
+            return
+        }
+        
+        // Show format selection dialog
+        val formats = arrayOf("HTML", "CSV", "Excel")
+        val selectedFormat = JOptionPane.showInputDialog(
+            null,
+            "Select export format:",
+            "Export Report",
+            JOptionPane.QUESTION_MESSAGE,
+            null,
+            formats,
+            formats[0]
+        ) as? String ?: return
+        
+        // Choose file location using JFileChooser
+        val fileChooser = JFileChooser()
+        fileChooser.dialogTitle = "Save Report As"
+        val defaultFileName = "database_report_${metadata.databaseName}_${System.currentTimeMillis()}"
+        val extension = when (selectedFormat) {
+            "HTML" -> ".html"
+            "CSV" -> ".csv"
+            "Excel" -> ".xlsx"
+            else -> ".html"
+        }
+        fileChooser.selectedFile = File(defaultFileName + extension)
+        
+        when (selectedFormat) {
+            "HTML" -> fileChooser.fileFilter = FileNameExtensionFilter("HTML Files (*.html)", "html")
+            "CSV" -> fileChooser.fileFilter = FileNameExtensionFilter("CSV Files (*.csv)", "csv")
+            "Excel" -> fileChooser.fileFilter = FileNameExtensionFilter("Excel Files (*.xlsx)", "xlsx")
+        }
+        
+        val result = fileChooser.showSaveDialog(null)
+        if (result == JFileChooser.APPROVE_OPTION) {
+            val file = fileChooser.selectedFile
+            val exporter = ReportExporter(statistics!!, issues, namingAnalysis!!, metadata.databaseName)
+            
+            val success = when (selectedFormat) {
+                "HTML" -> exporter.exportToHtml(file)
+                "CSV" -> exporter.exportToCsv(file)
+                "Excel" -> exporter.exportToExcel(file)
+                else -> false
+            }
+            
+            if (success) {
+                JOptionPane.showMessageDialog(
+                    null,
+                    "Report exported successfully to:\n${file.absolutePath}",
+                    "Success",
+                    JOptionPane.INFORMATION_MESSAGE
+                )
+            } else {
+                JOptionPane.showMessageDialog(
+                    null,
+                    "Error exporting report. Please check the logs for details.",
+                    "Error",
+                    JOptionPane.ERROR_MESSAGE
+                )
+            }
+        }
     }
 }
