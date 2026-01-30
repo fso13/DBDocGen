@@ -8,6 +8,8 @@
         <option name="modules">
           <set>
             <option value="$PROJECT_DIR$" />
+            <option value="$PROJECT_DIR$/dbdocgen-core" />
+            <option value="$PROJECT_DIR$/dbdocgen-gradle-plugin" />
           </set>
         </option>
       </GradleProjectSettings>

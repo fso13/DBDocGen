@@ -111,6 +111,31 @@ DBDocGen — это мощный инструмент для автоматиз�
 4. Выберите скачанный файл `.zip`
 5. Перезапустите IDE
 
+### Gradle Plugin (генерация документации из сборки)
+
+В проекте есть подпроект **dbdocgen-gradle-plugin** — Gradle Kotlin плагин для генерации документации БД без IDE.
+
+Параметры: подключение к БД (host, port, database, user, password), список схем, формат (html, pdf, markdown), каталог вывода.
+
+Подключение через `includeBuild` или после публикации в Maven:
+
+```kotlin
+plugins { id("ru.fso13.dbdocgen") }
+
+dbdocgen {
+    database.set("mydb")
+    user.set("postgres")
+    password.set(project.findProperty("dbPassword")?.toString() ?: "")
+    schemas.set(listOf("public"))
+    format.set("html")  // html | pdf | markdown
+    outputDir.set(layout.buildDirectory.dir("db-docs"))
+}
+```
+
+Запуск: `./gradlew generateDatabaseDocumentation`
+
+Подробнее: [dbdocgen-gradle-plugin/README.md](dbdocgen-gradle-plugin/README.md)
+
 ## Быстрый старт
 
 1. **Откройте Tool Window:**
